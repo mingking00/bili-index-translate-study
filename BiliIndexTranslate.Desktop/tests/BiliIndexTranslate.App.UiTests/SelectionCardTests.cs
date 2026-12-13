@@ -39,23 +39,54 @@ public class SelectionCardTests
     [Fact]
     public void TwoSentenceSelection_ReachesTheRequestIntact_AndShowsTheWordCount()
     {
-        using var ui = new UiSession(Name());
+        const string source = "The crew put off the launch when thick fog rolled in.\r\nThey will try again at dawn.";
+        using var ui = new UiSession(Name(), targetText: source);
         ui.Guard(() =>
         {
-            const string source = "The crew put off the launch when thick fog rolled in. They will try again at dawn.";
-            var box = ui.TargetWindow.FindFirstDescendant(ui.Automation.ConditionFactory.ByAutomationId("SourceText"));
-            Assert.NotNull(box);
-            box.AsTextBox().Text = source;
             ui.SelectAll();
             ui.WaitForCardText(Full);
-            var body = Assert.Single(ui.Mock.ChatRequests).Body;
-            using var doc = System.Text.Json.JsonDocument.Parse(body);
-            var message = doc.RootElement.GetProperty("messages").EnumerateArray()
-                .Single(m => m.GetProperty("role").GetString() == "user");
-            Assert.Equal(source, message.GetProperty("content").GetString());
-            Assert.Equal("17 words", ui.FindInApp("SelectionCount")?.Properties.Name.ValueOrDefault);
+            Assert.Equal(source.ReplaceLineEndings(), RequestedText(Assert.Single(ui.Mock.ChatRequests)).ReplaceLineEndings());
+            var count = Retry.WhileNull(() => ui.FindInApp("SelectionCount"), TimeSpan.FromSeconds(3)).Result;
+            Assert.Equal("17 words", count?.Name);
             Assert.NotNull(ui.FindInApp("RereadButton"));
+            ui.SaveCardPng("paragraph-selection.png");
         });
+    }
+
+    [Fact]
+    public void ExplicitReread_ReplacesOneWordWithTheFullSelection()
+    {
+        const string source = "Launch.\r\nThe crew will try again at dawn.";
+        using var ui = new UiSession(Name(), uiaSelectionEvents: false, targetText: source);
+        ui.Guard(() =>
+        {
+            ui.SelectWithShiftEnd();
+            ui.WaitForCardText(Full);
+            Assert.Equal("Launch.", RequestedText(Assert.Single(ui.Mock.ChatRequests)));
+            var button = Retry.WhileNull(() => ui.FindInApp("RereadButton"), TimeSpan.FromSeconds(3)).Result;
+            Assert.NotNull(button);
+
+            // Grow the selection without a mouse/key trigger. Only the explicit action should translate it.
+            var box = ui.TargetWindow.FindFirstDescendant(ui.Automation.ConditionFactory.ByAutomationId("SourceText"));
+            Assert.NotNull(box);
+            box.Patterns.Text.Pattern.DocumentRange.Select();
+            button.AsButton().Invoke();
+            var corrected = Retry.WhileFalse(() => ui.Mock.ChatRequests.Count >= 2, TimeSpan.FromSeconds(6));
+            Assert.True(corrected.Success, ui.DiagnosticsLog());
+            Assert.Equal(source.ReplaceLineEndings(), RequestedText(ui.Mock.ChatRequests[1]).ReplaceLineEndings());
+            ui.WaitForCardText(Full);
+            Assert.True(Retry.WhileFalse(() => ui.FindInApp("SelectionCount")?.Name == "8 words",
+                TimeSpan.FromSeconds(3)).Success, ui.DiagnosticsLog());
+            Assert.Null(ui.FindInApp("RereadButton"));
+        });
+    }
+
+    private static string RequestedText(RecordedRequest request)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(request.Body);
+        var message = doc.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(m => m.GetProperty("role").GetString() == "user");
+        return message.GetProperty("content").GetString()!;
     }
 
     [Fact]

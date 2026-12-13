@@ -53,11 +53,11 @@ public sealed class ReadingSession
             case SessionEvent.TranslationProgress tp: OnTranslationProgress(tp.RequestId, tp.PartialText); break;
             case SessionEvent.GeometryRefreshed g: OnGeometryRefreshed(g.SelectionId, g.Update); break;
             case SessionEvent.GeometryGraceElapsed g: OnGeometryGraceElapsed(g.SelectionId); break;
-            case SessionEvent.OutsideClick: DismissByUser(DismissReason.OutsideClick); break;
-            case SessionEvent.EscapePressed: DismissByUser(DismissReason.Escape); break;
-            case SessionEvent.UserClosed: DismissByUser(DismissReason.UserClosed); break;
-            case SessionEvent.ForegroundChanged f: if (!f.IsSourceOrPopup) LoseContext(DismissReason.ForegroundChanged); break;
-            case SessionEvent.SourceWindowLost: LoseContext(DismissReason.SourceWindowLost); break;
+            case SessionEvent.OutsideClick: Dismiss(DismissReason.OutsideClick); break;
+            case SessionEvent.EscapePressed: Dismiss(DismissReason.Escape); break;
+            case SessionEvent.UserClosed: Dismiss(DismissReason.UserClosed); break;
+            case SessionEvent.ForegroundChanged f: if (!f.IsSourceOrPopup) Dismiss(DismissReason.ForegroundChanged); break;
+            case SessionEvent.SourceWindowLost: Dismiss(DismissReason.SourceWindowLost); break;
             case SessionEvent.UserRetry: OnRetry(); break;
             case SessionEvent.UserPinned: OnPinned(); break;
             case SessionEvent.SettingsChanged: OnSettingsChanged(); break;
@@ -80,6 +80,8 @@ public sealed class ReadingSession
         }
         if (!Options.AutoTranslate) return;
 
+        // A late automatic result must not cancel the newer gesture's timer to recheck old text.
+        if (_probeMode == ProbeMode.Auto) _probeId = 0;
         CancelTimer();
         _timerId = NextId();
         Emit(new SessionEffect.StartStabilizationTimer(_timerId, Options.DelayFor(kind)));
@@ -287,19 +289,12 @@ public sealed class ReadingSession
 
     // ---- dismissal ------------------------------------------------------------------------
 
-    private void DismissByUser(DismissReason reason)
+    private void Dismiss(DismissReason reason)
     {
+        CancelTimer();
+        _probeId = 0;
         if (IsPopupVisible) Hide(reason, suppress: true);
-    }
-
-    private void LoseContext(DismissReason reason)
-    {
-        if (IsPopupVisible) Hide(reason, suppress: true);
-        else if (State == SessionState.SelectionPending)
-        {
-            CancelTimer();
-            State = SessionState.Idle;
-        }
+        else if (State == SessionState.SelectionPending) State = SessionState.Idle;
     }
 
     private void OnPinned()

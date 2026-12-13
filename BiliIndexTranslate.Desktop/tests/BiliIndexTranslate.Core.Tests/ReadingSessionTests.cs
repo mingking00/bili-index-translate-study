@@ -402,6 +402,34 @@ public class ReadingSessionTests
         Assert.DoesNotContain(effects, e => e is SessionEffect.StartStabilizationTimer);
     }
 
+    [Fact]
+    public void LateSingleWord_DoesNotReplaceTheNextGesturesTimer()
+    {
+        var session = new ReadingSession();
+        var previous = Probe(session, StartTimer(session));
+        var latest = StartTimer(session);
+        var late = session.Handle(new SessionEvent.ProbeCompleted(previous,
+            new ProbeOutcome.Selected(Snap("Quick") with { ShortRead = true })));
+        Assert.DoesNotContain(late, e => e is SessionEffect.StartTranslation or SessionEffect.StartStabilizationTimer);
+        var current = Probe(session, latest);
+        var fresh = session.Handle(new SessionEvent.ProbeCompleted(current, new ProbeOutcome.Selected(Snap("new text"))));
+        Assert.Equal("new text", Single<SessionEffect.StartTranslation>(fresh).Snapshot.Text);
+    }
+
+    [Fact]
+    public void DismissingDuringTheRecheck_DropsTheLateResult()
+    {
+        var session = new ReadingSession();
+        var first = Probe(session, StartTimer(session));
+        var pending = session.Handle(new SessionEvent.ProbeCompleted(first,
+            new ProbeOutcome.Selected(Snap("Quick") with { ShortRead = true })));
+        var second = Probe(session, Single<SessionEffect.StartStabilizationTimer>(pending).TimerId);
+        session.Handle(new SessionEvent.EscapePressed());
+        var late = session.Handle(new SessionEvent.ProbeCompleted(second, new ProbeOutcome.Selected(Snap("Quick brown fox"))));
+        Assert.DoesNotContain(late, e => e is SessionEffect.StartTranslation);
+        Assert.Equal(SessionState.Idle, session.State);
+    }
+
     // ---- single retry after an unsupported or failed automatic probe ---------------------------
 
     [Fact]

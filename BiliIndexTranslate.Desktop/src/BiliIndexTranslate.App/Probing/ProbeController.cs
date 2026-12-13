@@ -225,7 +225,7 @@ internal sealed class ProbeController : IDisposable
         {
             var s = selected.Snapshot;
             _log.Info("probe", $"{s.ProcessName}: {s.Text.Length} chars, {s.Anchor!.LineCount} line(s), {s.ProbeDurationMs:0.0} ms, fp={DiagnosticsLog.Fingerprint(s.Text)}, ranges={s.RangeCount}");
-            if (!explicitRequest && _dragStart is { } start && Environment.TickCount64 - _lastPointerTick <= 1500
+            if (!explicitRequest && _dragStart is { } start && Environment.TickCount64 - _lastPointerTick <= SelectionFinish.PointerAnchorMaxAgeMs
                 && SelectionSummary.IsShortRead(start, _lastPointer, s))
                 return new ProbeOutcome.Selected(s with { ShortRead = true });
         }
