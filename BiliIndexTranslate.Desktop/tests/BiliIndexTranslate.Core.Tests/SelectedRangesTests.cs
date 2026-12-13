@@ -62,4 +62,33 @@ public class SelectedRangesTests
         Assert.Equal(expected, SelectionSummary.IsShortRead(new(0, 0), new(x, y), snap));
         Assert.False(SelectionSummary.IsShortRead(new(0, 0), new(x, y), snap with { Origin = SelectionOrigin.Clipboard }));
     }
+
+    [Fact]
+    public void IsEquivalentText_NormalizesLineEndingsAndOuterSpaces_WithoutCollapsingInternalText()
+    {
+        const string twoLineLf = "The crew put off the launch when thick fog rolled in.\nThey will try again at dawn.";
+        const string twoLineCrlf = "  The crew put off the launch when thick fog rolled in.\r\nThey will try again at dawn.  ";
+        const string twoLineExtraSpace = "The crew put  off the launch when thick fog rolled in.\nThey will try again at dawn.";
+
+        Assert.True(SelectionSummary.IsEquivalentText(twoLineLf, twoLineCrlf));
+        Assert.False(SelectionSummary.IsEquivalentText(twoLineLf, twoLineExtraSpace));
+        Assert.False(SelectionSummary.IsEquivalentText("The", twoLineLf));
+    }
+
+    [Fact]
+    public void CanonicalSamples_MatchExpectedUtf16AndWordMetrics()
+    {
+        const string sample = "The crew put off the launch when thick fog rolled in. They will try again at dawn.";
+        Assert.Equal(82, sample.Length);
+        Assert.Equal(17, SelectionSummary.EnglishWords(sample));
+        Assert.Equal("The crew put off the launch when thick fog rolled in.", sample[..53]);
+        Assert.Equal("put off", sample[9..16]);
+
+        const string rereadCrlf = "Launch.\r\nThe crew will try again at dawn.";
+        Assert.Equal(41, rereadCrlf.Length);
+        Assert.Equal(40, SelectionSummary.NormalizeLineEndings(rereadCrlf).Length);
+        Assert.Equal(1, SelectionSummary.EnglishWords("Launch."));
+        Assert.Equal(8, SelectionSummary.EnglishWords(rereadCrlf));
+        Assert.False(SelectionSummary.IsEquivalentText("Launch.", rereadCrlf));
+    }
 }

@@ -98,6 +98,27 @@ public class PlacementTests
         Assert.Equal(400 - 16, w2);
     }
 
+    [Theory]
+    [InlineData(1.0, 376.0)]
+    [InlineData(1.5, 221.333)]
+    [InlineData(2.0, 144.0)]
+    public void MaxBodyHeightLogical_ReservesSelectionBarAndFooterAcrossDpiScales(double scale, double expectedApprox)
+    {
+        var mon = new MonitorArea(new PxRect(0, 0, 1920, 1080), new PxRect(0, 0, 1920, 1032), scale, true, $"1080p-{scale}");
+        var bodyMax = PopupPlacer.MaxBodyHeightLogical(mon);
+        Assert.InRange(bodyMax, expectedApprox - 0.5, expectedApprox + 0.5);
+        var (_, maxH) = PopupPlacer.MaxCardSize(mon);
+        // Body + 88 DIP chrome must stay within the 45% monitor work-area height cap.
+        Assert.True(bodyMax + 88 <= maxH / scale + 0.01);
+    }
+
+    [Fact]
+    public void MaxBodyHeightLogical_NeverDropsBelowMinimumFloor()
+    {
+        var tiny = new MonitorArea(new PxRect(0, 0, 800, 400), new PxRect(0, 0, 800, 360), 2.0, true, "tiny200");
+        Assert.Equal(48.0, PopupPlacer.MaxBodyHeightLogical(tiny));
+    }
+
     [Fact]
     public void MultiLine_AnchorsAboveTopLine_CenteredOnFirstLine()
     {

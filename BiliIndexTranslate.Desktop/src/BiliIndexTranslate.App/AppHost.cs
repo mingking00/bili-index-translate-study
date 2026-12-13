@@ -528,12 +528,17 @@ internal sealed class AppHost : IDisposable
         _rereading = true;
         string? text;
         try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+        catch (Exception ex)
+        {
+            _log.Warn("reread", $"clipboard capture failed: {ex.GetType().Name}: {ex.Message}");
+            text = null;
+        }
         finally { _rereading = false; }
         if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
             || _vision.IsActive || !IsSource()) return;
         if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
         if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
-        if (text.Trim() == source.Text.Trim()) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
+        if (SelectionSummary.IsEquivalentText(text, source.Text)) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
 
         _probes.SetPendingClipboardText(text);
         _triggerTimestamp = Stopwatch.GetTimestamp();

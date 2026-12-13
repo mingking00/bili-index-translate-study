@@ -77,4 +77,15 @@ public static class PopupPlacer
         var maxH = Math.Max(monitor.Px(64), (int)(monitor.WorkArea.Height * maxHeightFraction));
         return (maxW, maxH);
     }
+
+    /// <summary>
+    /// Logical max height for the scrollable translation body, reserving chrome height for the SelectionBar, Footer,
+    /// and card vertical padding so long translations stay scrollable within the 45% work-area cap at 100%-200% DPI.
+    /// </summary>
+    public static double MaxBodyHeightLogical(MonitorArea monitor, double chromeLogical = 88, double minBodyLogical = 48)
+    {
+        var (_, maxH) = MaxCardSize(monitor);
+        var scale = Math.Max(0.5, monitor.Scale);
+        return Math.Max(minBodyLogical, maxH / scale - chromeLogical);
+    }
 }

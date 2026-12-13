@@ -16,6 +16,14 @@ public static partial class SelectionSummary
         return Word().Count(text);
     }
 
+    /// <summary>Normalize line endings to LF and trim outer whitespace while preserving all internal spacing and punctuation.</summary>
+    public static string NormalizeLineEndings(string? text)
+        => (text ?? string.Empty).ReplaceLineEndings("\n").Trim();
+
+    /// <summary>True when two selections carry the same text after normalizing CRLF/LF and outer whitespace.</summary>
+    public static bool IsEquivalentText(string? a, string? b)
+        => string.Equals(NormalizeLineEndings(a), NormalizeLineEndings(b), StringComparison.Ordinal);
+
     // Only a mismatch between the gesture and the reported selection warrants a second probe.
     public static bool IsShortRead(PxPoint start, PxPoint end, SelectionSnapshot selection)
     {

@@ -619,9 +619,9 @@ internal sealed class PopupPresenter : IDisposable
 
     private static void ApplySizeLimits(PopupWindow w, MonitorArea monitor)
     {
-        var (maxW, maxH) = PopupPlacer.MaxCardSize(monitor);
+        var (maxW, _) = PopupPlacer.MaxCardSize(monitor);
         var scale = monitor.Scale;
-        w.SetSizeLimits(maxW / scale, Math.Max(48, maxH / scale - 56));
+        w.SetSizeLimits(maxW / scale, PopupPlacer.MaxBodyHeightLogical(monitor));
     }
 
     public void Dispose()
