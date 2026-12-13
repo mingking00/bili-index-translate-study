@@ -37,6 +37,7 @@
     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
       <DockPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+          <Button x:Name="ReviewStartButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Start}" ToolTip="{loc:Tr Review_StartTip}" AutomationProperties.Name="{loc:Tr Review_Start}" Click="OnReviewStart" Margin="0,0,6,0" />
           <Button x:Name="DeleteButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Delete}" Click="OnDelete" Margin="0,0,6,0" />
           <Button x:Name="ClearButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Clear}" Click="OnClear" Margin="0,0,6,0" />
           <Button x:Name="ImportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupImport}" Click="OnImportBackup" Margin="0,0,6,0" />
@@ -58,6 +59,41 @@
                Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Vocab_ReadOnlyNotice}" />
     <TextBlock x:Name="SetAsideNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" />
+
+    <!-- R3 offline 3-sentence review panel -->
+    <Border x:Name="ReviewPanel" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,10"
+            BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" Background="{DynamicResource Ui.Panel}" CornerRadius="4">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,6">
+          <Button x:Name="ReviewCloseButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                  Content="{loc:Tr Review_Close}" AutomationProperties.Name="{loc:Tr Review_Close}" Click="OnReviewClose" />
+          <TextBlock x:Name="ReviewHeaderText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12.5"
+                     Foreground="{DynamicResource Ui.TextSecondary}" />
+        </DockPanel>
+        <TextBlock x:Name="ReviewReadOnlyBanner" Visibility="Collapsed" Margin="0,0,0,6" FontSize="11.5" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Review_ReadOnly}" />
+        <TextBlock x:Name="ReviewPromptText" FontSize="15" TextWrapping="Wrap" Margin="0,2,0,8"
+                   Foreground="{DynamicResource Ui.Text}" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel x:Name="ReviewAnswerPanel" Visibility="Collapsed" Margin="0,0,0,8">
+          <TextBlock x:Name="ReviewMeaningText" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Ui.Text}" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="ReviewEvidenceText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                     Foreground="{DynamicResource Ui.TextSecondary}" />
+        </StackPanel>
+        <TextBlock x:Name="ReviewErrorText" Visibility="Collapsed" Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Ui.Error}" AutomationProperties.LiveSetting="Assertive" />
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="ReviewRevealButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Reveal}"
+                  AutomationProperties.Name="{loc:Tr Review_Reveal}" Click="OnReviewReveal" Margin="0,0,6,0" />
+          <Button x:Name="ReviewRememberButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Remember}"
+                  AutomationProperties.Name="{loc:Tr Review_Remember}" Click="OnReviewRemember" Visibility="Collapsed" Margin="0,0,6,0" />
+          <Button x:Name="ReviewAgainButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Again}"
+                  AutomationProperties.Name="{loc:Tr Review_Again}" Click="OnReviewAgain" Visibility="Collapsed" Margin="0,0,6,0" />
+          <Button x:Name="ReviewSkipButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Skip}"
+                  AutomationProperties.Name="{loc:Tr Review_Skip}" Click="OnReviewSkip" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
 
     <!-- List: a header row and the entries; the columns are the same fixed widths in both, the two text columns share the rest. -->
     <Grid>

@@ -52,6 +52,7 @@ public partial class VocabularyWindow : Window
     private bool _exporting;
     private bool _importing;
     private bool _refreshing;
+    private ContextReviewSession? _reviewSession;
 
     internal VocabularyWindow(VocabularyStore store, SpeechPlayer speech, DiagnosticsLog? log = null)
     {
@@ -121,6 +122,7 @@ public partial class VocabularyWindow : Window
     private void UpdateButtons()
     {
         var readOnly = _store.IsReadOnly;
+        ReviewStartButton.IsEnabled = _store.Count > 0;
         DeleteButton.IsEnabled = !readOnly && EntryList.SelectedItems.Count > 0;
         ClearButton.IsEnabled = !readOnly && _store.Count > 0;
         ExportButton.IsEnabled = !_exporting && _store.Count > 0 && (string.IsNullOrWhiteSpace(SearchBox.Text) || _rows.Count > 0);
@@ -428,6 +430,139 @@ public partial class VocabularyWindow : Window
         {
             _importing = false;
             UpdateButtons();
+        }
+    }
+
+    // ---- R3 offline 3-sentence review ---------------------------------------------------------
+
+    private void OnReviewStart(object sender, RoutedEventArgs e)
+    {
+        var entries = _store.Entries;
+        if (entries.Count == 0)
+        {
+            StatusText.Text = Loc.T("Review_Empty");
+            return;
+        }
+
+        var round = ContextReviewPlanner.PlanRound(entries);
+        if (round.Questions.Count == 0)
+            round = ContextReviewPlanner.PlanLegacyFlipRound(entries);
+        else if (round.Questions.Count < ContextReviewPlanner.DefaultRoundSize)
+            StatusText.Text = Loc.T("Review_NeedMore", round.Questions.Count);
+
+        if (round.Questions.Count == 0)
+        {
+            StatusText.Text = Loc.T("Review_Empty");
+            return;
+        }
+
+        _reviewSession = new ContextReviewSession(
+            round,
+            isReadOnly: _store.IsReadOnly,
+            recordReview: (id, remembered) => _store.RecordReview(id, remembered),
+            reloadBeforeRetry: Refresh);
+        RenderReview();
+    }
+
+    private void OnReviewReveal(object sender, RoutedEventArgs e)
+    {
+        if (_reviewSession is null) return;
+        _reviewSession.Reveal();
+        RenderReview();
+    }
+
+    private void OnReviewRemember(object sender, RoutedEventArgs e) => RateReview(remembered: true);
+
+    private void OnReviewAgain(object sender, RoutedEventArgs e) => RateReview(remembered: false);
+
+    private void RateReview(bool remembered)
+    {
+        if (_reviewSession is null) return;
+        var status = _reviewSession.Rate(remembered);
+        if (status == ContextReviewRateStatus.SaveFailed)
+        {
+            ReviewErrorText.Text = Loc.T("Review_SaveFailed");
+            ReviewErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ReviewErrorText.Visibility = Visibility.Collapsed;
+        if (_reviewSession.IsFinished)
+        {
+            StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
+            _reviewSession = null;
+            ReviewPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        RenderReview();
+    }
+
+    private void OnReviewSkip(object sender, RoutedEventArgs e)
+    {
+        if (_reviewSession is null) return;
+        _reviewSession.Skip();
+        if (_reviewSession.IsFinished)
+        {
+            StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
+            _reviewSession = null;
+            ReviewPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        RenderReview();
+    }
+
+    private void OnReviewClose(object sender, RoutedEventArgs e)
+    {
+        _reviewSession?.Close();
+        _reviewSession = null;
+        ReviewPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void RenderReview()
+    {
+        if (_reviewSession is null || _reviewSession.CurrentQuestion is not { } q)
+        {
+            ReviewPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ReviewPanel.Visibility = Visibility.Visible;
+        ReviewReadOnlyBanner.Visibility = _reviewSession.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
+        ReviewErrorText.Visibility = _reviewSession.LastSaveFailed ? Visibility.Visible : Visibility.Collapsed;
+        ReviewHeaderText.Text = q.IsContextQuestion
+            ? Loc.T("Review_Progress", _reviewSession.CurrentIndex + 1, _reviewSession.TotalCount)
+            : Loc.T("Review_ProgressLegacy", _reviewSession.CurrentIndex + 1, _reviewSession.TotalCount);
+
+        ReviewPromptText.Inlines.Clear();
+        if (q.Mode == ContextReviewMode.Meaning && q.IsContextQuestion && q.Start >= 0 && q.End <= q.Sentence.Length)
+        {
+            if (q.Start > 0) ReviewPromptText.Inlines.Add(new Run(q.Sentence[..q.Start]));
+            ReviewPromptText.Inlines.Add(new Run(q.Sentence[q.Start..q.End]) { FontWeight = FontWeights.Bold });
+            if (q.End < q.Sentence.Length) ReviewPromptText.Inlines.Add(new Run(q.Sentence[q.End..]));
+        }
+        else
+        {
+            ReviewPromptText.Inlines.Add(new Run(q.PromptText));
+        }
+
+        var revealed = _reviewSession.IsRevealed;
+        ReviewAnswerPanel.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+        ReviewRevealButton.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
+        ReviewRememberButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+        ReviewAgainButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+
+        if (revealed)
+        {
+            ReviewMeaningText.Text = q.Mode == ContextReviewMode.Cloze ? $"{q.Term} — {q.Meaning}" : q.Meaning;
+            if (q.Evidence.Count > 0)
+            {
+                ReviewEvidenceText.Text = Loc.T("Review_EvidenceLabel", string.Join(" · ", q.Evidence));
+                ReviewEvidenceText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ReviewEvidenceText.Visibility = Visibility.Collapsed;
+            }
         }
     }
 }
