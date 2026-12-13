@@ -101,7 +101,7 @@ public sealed class ContextExplainService
         InFlightOperation op;
         lock (_inflightGate)
         {
-            if (!_inflight.TryGetValue(cacheKey, out op!))
+            if (!_inflight.TryGetValue(cacheKey, out op!) || op.IsCompleted)
             {
                 op = StartOperation(request, endpoint, effectiveModel, cacheKey);
                 _inflight[cacheKey] = op;
@@ -130,8 +130,24 @@ public sealed class ContextExplainService
         }
         finally
         {
-            op.ReleaseWaiter();
+            ReleaseOperation(cacheKey, op);
         }
+    }
+
+    private void ReleaseOperation(ContextExplainCacheKey cacheKey, InFlightOperation op)
+    {
+        var shouldCancel = false;
+        lock (_inflightGate)
+        {
+            var noWaiters = op.DecrementWaiters();
+            if (noWaiters || op.IsCompleted)
+            {
+                if (_inflight.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, op))
+                    _inflight.Remove(cacheKey);
+                shouldCancel = noWaiters && !op.IsCompleted;
+            }
+        }
+        if (shouldCancel) op.Cancel();
     }
 
     private InFlightOperation StartOperation(
@@ -233,7 +249,6 @@ public sealed class ContextExplainService
 
     private sealed class InFlightOperation
     {
-        private readonly object _gate = new();
         private readonly CancellationTokenSource _cts;
         private readonly Task<SharedOutcome> _task;
         private int _waiters;
@@ -244,23 +259,21 @@ public sealed class ContextExplainService
             _task = task;
         }
 
-        public void AddWaiter()
+        public bool IsCompleted => _task.IsCompleted;
+
+        // Caller holds _inflightGate.
+        public void AddWaiter() => _waiters++;
+
+        // Caller holds _inflightGate. Returns true when no active waiters remain.
+        public bool DecrementWaiters()
         {
-            lock (_gate) _waiters++;
+            _waiters = Math.Max(0, _waiters - 1);
+            return _waiters == 0;
         }
 
-        public void ReleaseWaiter()
+        public void Cancel()
         {
-            var cancel = false;
-            lock (_gate)
-            {
-                _waiters = Math.Max(0, _waiters - 1);
-                if (_waiters == 0 && !_task.IsCompleted) cancel = true;
-            }
-            if (cancel)
-            {
-                try { _cts.Cancel(); } catch (ObjectDisposedException) { }
-            }
+            try { _cts.Cancel(); } catch (ObjectDisposedException) { }
         }
 
         public Task<SharedOutcome> WaitAsync(CancellationToken ct)
@@ -322,7 +335,7 @@ public sealed class ContextExplainSessionCoordinator : IDisposable
             }
             return result;
         }
-        catch (TranslationException ex) when (ex.Error.Kind == TranslationErrorKind.Cancelled)
+        catch (TranslationException)
         {
             lock (_gate)
             {
