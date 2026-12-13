@@ -1,0 +1,156 @@
+using System.Text.Json;
+using BiliIndexTranslate.Core.Vocabulary;
+using Xunit;
+
+namespace BiliIndexTranslate.Core.Tests;
+
+public class ContextReviewTests
+{
+    private static string SharedSamplePath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "tests", "shared", "review-round-sample.json");
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException("Could not locate tests/shared/review-round-sample.json");
+    }
+
+    private static (IReadOnlyList<VocabularyEntry> Entries, string[] ExpectedIds, string[] ExpectedModes, string ExpectedQ2Prompt) LoadSharedSample()
+    {
+        var raw = File.ReadAllText(SharedSamplePath());
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
+
+        var backupJson = JsonSerializer.Serialize(new
+        {
+            format = VocabularyBackup.Format,
+            formatVersion = 1,
+            schemaVersion = 2,
+            exportedAt = "2026-12-13T00:00:00Z",
+            exportedBy = "shared-fixture",
+            entries = root.GetProperty("entries"),
+        });
+        var parsed = VocabularyBackup.Read(backupJson);
+        Assert.True(parsed.Ok);
+
+        var exp = root.GetProperty("expected");
+        var ids = exp.GetProperty("selectedIds").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        var modes = exp.GetProperty("modes").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        var q2Prompt = exp.GetProperty("q2PromptText").GetString()!;
+        return (parsed.Content!.Entries, ids, modes, q2Prompt);
+    }
+
+    [Fact]
+    public void SharedFixture_ProducesExactDeterministicCrossPlatformOrderAndClozePrompt()
+    {
+        var (entries, expectedIds, expectedModes, expectedQ2) = LoadSharedSample();
+        var round = ContextReviewPlanner.PlanRound(entries);
+
+        Assert.True(round.IsContextRound);
+        Assert.Equal(5, round.AvailableContextCount);
+        Assert.Equal(expectedIds, round.Questions.Select(q => q.EntryId).ToArray());
+        Assert.Equal(expectedModes, round.Questions.Select(q => q.Mode == ContextReviewMode.Cloze ? "cloze" : "meaning").ToArray());
+        Assert.All(round.Questions, q => Assert.True(q.IsContextQuestion));
+        Assert.Equal(expectedQ2, round.Questions[1].PromptText);
+        // Distinct senses only: never repeat an entry ID in one round.
+        Assert.Equal(round.Questions.Count, round.Questions.Select(q => q.EntryId).Distinct().Count());
+    }
+
+    [Fact]
+    public void FewerThanThreeContexts_EmptyStore_AndLegacyFlipFallback()
+    {
+        var (entries, _, _, _) = LoadSharedSample();
+
+        // Fewer than 3 valid contexts starts with the actual count (2).
+        var twoValid = entries.Where(e => e.Id is "e-wrong-earlier" or "e-new-a").ToArray();
+        var smallRound = ContextReviewPlanner.PlanRound(twoValid);
+        Assert.Equal(2, smallRound.Questions.Count);
+        Assert.Equal(ContextReviewMode.Meaning, smallRound.Questions[0].Mode);
+        Assert.Equal(ContextReviewMode.Cloze, smallRound.Questions[1].Mode);
+
+        // Empty store returns 0 questions cleanly.
+        Assert.Empty(ContextReviewPlanner.PlanRound([]).Questions);
+
+        // Entries with invalid offset or no contexts fall back to LegacyFlip marked IsContextQuestion = false.
+        var legacyOnly = entries.Where(e => e.Id is "e-invalid-ctx" or "e-legacy-no-ctx").ToArray();
+        Assert.Empty(ContextReviewPlanner.PlanRound(legacyOnly).Questions);
+        var legacyRound = ContextReviewPlanner.PlanLegacyFlipRound(legacyOnly);
+        Assert.False(legacyRound.IsContextRound);
+        Assert.Equal(2, legacyRound.Questions.Count);
+        Assert.All(legacyRound.Questions, q =>
+        {
+            Assert.False(q.IsContextQuestion);
+            Assert.Equal(ContextReviewMode.LegacyFlip, q.Mode);
+        });
+    }
+
+    [Fact]
+    public void Session_RequiresReveal_NeverDoubleCounts_SupportsReadOnly_AndRetriesAfterSaveFailure()
+    {
+        var (entries, _, _, _) = LoadSharedSample();
+        var round = ContextReviewPlanner.PlanRound(entries);
+
+        // 1. Writable session with save failure on first write -> keeps question, reloads before retry, then records once.
+        var writes = new List<(string Id, bool Remembered)>();
+        var reloads = 0;
+        var failNext = true;
+        var session = new ContextReviewSession(
+            round,
+            isReadOnly: false,
+            recordReview: (id, ok) =>
+            {
+                if (failNext) { failNext = false; return VocabularyReviewResult.SaveFailed; }
+                writes.Add((id, ok));
+                return VocabularyReviewResult.Recorded;
+            },
+            reloadBeforeRetry: () => reloads++);
+
+        Assert.True(session.CountsTowardHistory);
+        // Rating before reveal is rejected with 0 writes.
+        Assert.Equal(ContextReviewRateStatus.NotRevealed, session.Rate(true));
+        Assert.Empty(writes);
+
+        // Reveal does not write.
+        Assert.True(session.Reveal());
+        Assert.Empty(writes);
+
+        // First write fails -> stays on Q1, LastSaveFailed = true.
+        Assert.Equal(ContextReviewRateStatus.SaveFailed, session.Rate(false));
+        Assert.True(session.LastSaveFailed);
+        Assert.Equal(0, session.CurrentIndex);
+        Assert.Empty(writes);
+
+        // Retry triggers reloadBeforeRetry once, then records and advances to Q2.
+        Assert.Equal(ContextReviewRateStatus.Recorded, session.Rate(false));
+        Assert.Equal(1, reloads);
+        Assert.Single(writes);
+        Assert.Equal(("e-wrong-earlier", false), writes[0]);
+        Assert.Equal(1, session.CurrentIndex);
+        Assert.False(session.IsRevealed);
+
+        // Skip Q2 -> 0 writes.
+        Assert.True(session.Skip());
+        Assert.Single(writes);
+        Assert.Equal(2, session.CurrentIndex);
+
+        // Close before rating Q3 -> 0 additional writes.
+        session.Close();
+        Assert.True(session.IsFinished);
+        Assert.Single(writes);
+
+        // 2. Read-only store allows complete offline practice with 0 writes and CountsTowardHistory = false.
+        var roWrites = 0;
+        var ro = new ContextReviewSession(round, isReadOnly: true, recordReview: (_, _) => { roWrites++; return VocabularyReviewResult.Recorded; });
+        Assert.False(ro.CountsTowardHistory);
+        while (!ro.IsFinished)
+        {
+            ro.Reveal();
+            Assert.Equal(ContextReviewRateStatus.ReadOnlyPracticed, ro.Rate(true));
+        }
+        Assert.Equal(0, roWrites);
+        Assert.Equal(3, ro.RememberedCount);
+    }
+}
