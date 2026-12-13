@@ -20,7 +20,11 @@ public sealed record VocabularyContextLine(string Text, IReadOnlyList<Vocabulary
             var at = text.IndexOf(phrase, StringComparison.Ordinal);
             if (at >= 0) marks.Add((at, at + phrase.Length));
         }
-        var hasBold = context.Start >= 0 && context.Start < context.End && context.End <= text.Length;
+        var hasBold = context.Start >= 0
+                      && context.Start < context.End
+                      && context.End <= text.Length
+                      && !VocabularyContext.SplitsSurrogatePair(text, context.Start)
+                      && !VocabularyContext.SplitsSurrogatePair(text, context.End);
 
         var cuts = new SortedSet<int> { 0, text.Length };
         foreach (var (a, b) in marks) { cuts.Add(a); cuts.Add(b); }

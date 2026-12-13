@@ -153,4 +153,74 @@ public class ContextReviewTests
         Assert.Equal(0, roWrites);
         Assert.Equal(3, ro.RememberedCount);
     }
+
+    private static IReadOnlyList<VocabularyEntry> LoadEdgeCaseGroup(string groupName)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? edgePath = null;
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "tests", "shared", "review-edge-cases.json");
+            if (File.Exists(candidate)) { edgePath = candidate; break; }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(edgePath);
+        using var doc = JsonDocument.Parse(File.ReadAllText(edgePath!));
+        var backupJson = JsonSerializer.Serialize(new
+        {
+            format = VocabularyBackup.Format,
+            formatVersion = 1,
+            schemaVersion = 2,
+            exportedAt = "2026-12-13T00:00:00Z",
+            exportedBy = "shared-edge-fixture",
+            entries = doc.RootElement.GetProperty(groupName),
+        });
+        var parsed = VocabularyBackup.Read(backupJson);
+        Assert.True(parsed.Ok);
+        return parsed.Content!.Entries;
+    }
+
+    [Fact]
+    public void SharedEdgeCases_R4Surface_R5NewestContext_R6SurrogateSplit_And_R3Missing()
+    {
+        // R4: Cloze preserves exact surface slice ("charged" vs lemma "charge", "In charge of").
+        var r4 = ContextReviewPlanner.PlanRound(LoadEdgeCaseGroup("r4_inflected_and_phrase"));
+        Assert.Equal("r4-q2-charged", r4.Questions[1].EntryId);
+        Assert.Equal(ContextReviewMode.Cloze, r4.Questions[1].Mode);
+        Assert.Equal("charge", r4.Questions[1].Term);
+        Assert.Equal("charged", r4.Questions[1].Surface);
+        Assert.Equal("They ____ a fee for late returns.", r4.Questions[1].PromptText);
+        Assert.Equal("In charge of", r4.Questions[2].Surface);
+
+        // R5: Newest addedAt wins; equal addedAt keeps storage order; invalid newest falls back cleanly.
+        var r5 = ContextReviewPlanner.PlanRound(LoadEdgeCaseGroup("r5_newest_context"));
+        var byId5 = r5.Questions.ToDictionary(q => q.EntryId);
+        Assert.Equal("Hotels charge a resort fee on Dec 11.", byId5["r5-newer-wins"].Sentence);
+        Assert.Equal("They run a bakery.", byId5["r5-same-time-keeps-order"].Sentence);
+        Assert.Equal("We walked along the river bank.", byId5["r5-invalid-newest-falls-back"].Sentence);
+
+        // R6: Surrogate-pair split [0, 1) on leading "🔋" is rejected for review, legacy bolding, and new writes.
+        var r6Entries = LoadEdgeCaseGroup("r6_surrogate_split");
+        var r6 = ContextReviewPlanner.PlanRound(r6Entries);
+        Assert.Single(r6.Questions);
+        Assert.Equal("r6-broken-newer-falls-back-to-valid", r6.Questions[0].EntryId);
+        Assert.Equal("battery", r6.Questions[0].Surface);
+        var r6Legacy = ContextReviewPlanner.PlanLegacyFlipRound(r6Entries);
+        Assert.Equal(["r6-only-broken-surrogate"], r6Legacy.Questions.Select(q => q.EntryId).ToArray());
+        Assert.Null(VocabularyContext.Check(new VocabularyContext { Text = "🔋 Charge the battery now.", Start = 0, End = 1 }));
+        Assert.Null(VocabularyContext.Check(new VocabularyContext { Text = "🔋 Charge the battery now.", Start = 1, End = 5 }));
+        var brokenLine = VocabularyContextLine.For(new VocabularyContext { Text = "🔋 Charge the battery now.", Start = 0, End = 1 });
+        Assert.DoesNotContain(brokenLine.Segments, s => s.Bold);
+
+        // R3: Missing entry on rate removes it from round without scoring and advances to next question.
+        var (entries, _, _, _) = LoadSharedSample();
+        var round = ContextReviewPlanner.PlanRound(entries);
+        var session = new ContextReviewSession(round, isReadOnly: false, recordReview: (_, _) => VocabularyReviewResult.Missing);
+        session.Reveal();
+        Assert.Equal(ContextReviewRateStatus.Missing, session.Rate(true));
+        Assert.Equal(0, session.RememberedCount);
+        Assert.Equal(2, session.TotalCount);
+        Assert.Equal("e-new-a", session.CurrentQuestion!.EntryId);
+        Assert.False(session.IsRevealed);
+    }
 }

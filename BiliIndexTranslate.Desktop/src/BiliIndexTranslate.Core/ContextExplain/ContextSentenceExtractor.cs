@@ -40,10 +40,12 @@ public static partial class ContextSentenceExtractor
                 ContextSelectionFailureReason.TargetTooLong,
                 $"Target length {target.Length} exceeds {ContextExplainProtocol.MaxTargetChars} UTF-16 units.");
 
-        if (start < 0 || end <= start || end > sentence.Length)
+        if (start < 0 || end <= start || end > sentence.Length
+            || Vocabulary.VocabularyContext.SplitsSurrogatePair(sentence, start)
+            || Vocabulary.VocabularyContext.SplitsSurrogatePair(sentence, end))
             return ContextExtractionResult.Fail(
                 ContextSelectionFailureReason.OutOfBounds,
-                $"Span [{start}, {end}) is outside [0, {sentence.Length}).");
+                $"Span [{start}, {end}) is outside [0, {sentence.Length}) or splits a UTF-16 surrogate pair.");
 
         var slice = sentence.Substring(start, end - start);
         if (!string.Equals(slice, target, StringComparison.Ordinal))

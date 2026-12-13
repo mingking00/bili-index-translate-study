@@ -1,0 +1,189 @@
+{
+  "description": "Shared cross-platform edge-case fixture for R3 (missing), R4 (cloze surface vs lemma), R5 (newest addedAt context + tie-break + invalid newest fallback), and R6 (surrogate-pair split rejection).",
+  "r4_inflected_and_phrase": [
+    {
+      "id": "r4-q1",
+      "kind": "word",
+      "text": "launch",
+      "meaning": "发射",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-01T00:00:00Z",
+      "contexts": [
+        {
+          "text": "They delayed the launch until dawn.",
+          "start": 17,
+          "end": 23,
+          "evidence": ["until dawn"],
+          "addedAt": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 1, "lastAt": "2026-12-01T00:00:00Z" }
+    },
+    {
+      "id": "r4-q2-charged",
+      "kind": "word",
+      "text": "charge",
+      "meaning": "收取费用",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "They charged a fee for late returns.",
+          "start": 5,
+          "end": 12,
+          "evidence": ["a fee"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "r4-q3-phrase",
+      "kind": "word",
+      "text": "in charge of",
+      "meaning": "负责",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-03T00:00:00Z",
+      "contexts": [
+        {
+          "text": "In charge of the whole launch, she stayed calm.",
+          "start": 0,
+          "end": 12,
+          "evidence": ["stayed calm"],
+          "addedAt": "2026-12-03T00:00:00Z"
+        }
+      ],
+      "review": { "right": 1, "wrong": 0, "lastAt": "2026-12-03T00:00:00Z" }
+    }
+  ],
+  "r5_newest_context": [
+    {
+      "id": "r5-newer-wins",
+      "kind": "word",
+      "text": "charge",
+      "meaning": "收取费用",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "They charge a fee on Dec 2.",
+          "start": 5,
+          "end": 11,
+          "evidence": ["a fee"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        },
+        {
+          "text": "Hotels charge a resort fee on Dec 11.",
+          "start": 7,
+          "end": 13,
+          "evidence": ["resort fee"],
+          "addedAt": "2026-12-11T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "r5-same-time-keeps-order",
+      "kind": "word",
+      "text": "run",
+      "meaning": "经营",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "They run a bakery.",
+          "start": 5,
+          "end": 8,
+          "evidence": ["a bakery"],
+          "addedAt": "2026-12-05T00:00:00Z"
+        },
+        {
+          "text": "They run a bookstore.",
+          "start": 5,
+          "end": 8,
+          "evidence": ["a bookstore"],
+          "addedAt": "2026-12-05T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "r5-invalid-newest-falls-back",
+      "kind": "word",
+      "text": "bank",
+      "meaning": "河岸",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "We walked along the river bank.",
+          "start": 26,
+          "end": 30,
+          "evidence": ["river"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        },
+        {
+          "text": "Short.",
+          "start": 20,
+          "end": 30,
+          "evidence": [],
+          "addedAt": "2026-12-12T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    }
+  ],
+  "r6_surrogate_split": [
+    {
+      "id": "r6-only-broken-surrogate",
+      "kind": "word",
+      "text": "battery",
+      "meaning": "电池",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "🔋 Charge the battery now.",
+          "start": 0,
+          "end": 1,
+          "evidence": [],
+          "addedAt": "2026-12-02T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "r6-broken-newer-falls-back-to-valid",
+      "kind": "word",
+      "text": "battery",
+      "meaning": "电池组",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "🔋 Charge the battery now.",
+          "start": 14,
+          "end": 21,
+          "evidence": ["Charge"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        },
+        {
+          "text": "🔋 Broken split at start.",
+          "start": 1,
+          "end": 5,
+          "evidence": [],
+          "addedAt": "2026-12-12T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    }
+  ]
+}

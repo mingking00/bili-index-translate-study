@@ -23,10 +23,18 @@ public sealed record VocabularyContext
 
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.UtcNow;
 
+    /// <summary>True when <paramref name="index"/> falls strictly between a UTF-16 high surrogate and low surrogate.</summary>
+    public static bool SplitsSurrogatePair(string? text, int index)
+        => text is not null
+           && index > 0
+           && index < text.Length
+           && char.IsHighSurrogate(text[index - 1])
+           && char.IsLowSurrogate(text[index]);
+
     /// <summary>
     /// The context as it may be stored, or null when it cannot be: a blank text or one over 600 characters, indexes
-    /// that are not 0 &lt;= start &lt; end &lt;= text length, more than 3 evidence phrases or a phrase over 80 characters.
-    /// Evidence is trimmed and blank phrases are left out.
+    /// that are not 0 &lt;= start &lt; end &lt;= text length or split a UTF-16 surrogate pair, more than 3 evidence phrases
+    /// or a phrase over 80 characters. Evidence is trimmed and blank phrases are left out.
     /// </summary>
     public static VocabularyContext? Check(VocabularyContext? context)
     {
@@ -34,6 +42,7 @@ public sealed record VocabularyContext
         var text = context.Text;
         if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextLength) return null;
         if (context.Start < 0 || context.Start >= context.End || context.End > text.Length) return null;
+        if (SplitsSurrogatePair(text, context.Start) || SplitsSurrogatePair(text, context.End)) return null;
         var evidence = context.Evidence ?? [];
         if (evidence.Count > MaxEvidence || evidence.Any(e => e is null || e.Length > MaxEvidenceLength)) return null;
         return context with { Evidence = evidence.Select(e => e.Trim()).Where(e => e.Length > 0).ToArray() };

@@ -17,6 +17,7 @@ public enum ContextReviewMode
 public sealed record ContextReviewQuestion(
     string EntryId,
     string Term,
+    string Surface,
     string Meaning,
     ContextReviewMode Mode,
     bool IsContextQuestion,
@@ -61,14 +62,30 @@ public static class ContextReviewPlanner
            && !string.IsNullOrWhiteSpace(ctx.Text)
            && ctx.Start >= 0
            && ctx.Start < ctx.End
-           && ctx.End <= ctx.Text.Length;
+           && ctx.End <= ctx.Text.Length
+           && !VocabularyContext.SplitsSurrogatePair(ctx.Text, ctx.Start)
+           && !VocabularyContext.SplitsSurrogatePair(ctx.Text, ctx.End);
 
-    public static VocabularyContext? FirstValidContext(VocabularyEntry entry)
+    /// <summary>
+    /// Picks the valid context with the newest <see cref="VocabularyContext.AddedAt"/>; equal timestamps keep
+    /// existing storage order. Invalid newer contexts are skipped without altering stored data.
+    /// </summary>
+    public static VocabularyContext? LatestValidContext(VocabularyEntry entry)
     {
         if (entry.Kind != VocabularyKind.Word || entry.Contexts is null) return null;
+        VocabularyContext? best = null;
+        var bestMs = long.MinValue;
         foreach (var ctx in entry.Contexts)
-            if (IsValidContext(ctx)) return ctx;
-        return null;
+        {
+            if (!IsValidContext(ctx)) continue;
+            var ms = ctx.AddedAt.ToUnixTimeMilliseconds();
+            if (best is null || ms > bestMs)
+            {
+                best = ctx;
+                bestMs = ms;
+            }
+        }
+        return best;
     }
 
     public static string FormatCloze(string sentence, int start, int end)
@@ -83,7 +100,7 @@ public static class ContextReviewPlanner
         foreach (var e in entries)
         {
             if (e is null || string.IsNullOrWhiteSpace(e.Id)) continue;
-            var ctx = FirstValidContext(e);
+            var ctx = LatestValidContext(e);
             if (ctx is null) continue;
             eligible.Add((e, ctx, ParseLastReviewedMs(e.Review?.LastAt)));
         }
@@ -127,10 +144,12 @@ public static class ContextReviewPlanner
         {
             var (entry, ctx, _) = chosen[i];
             var mode = i == 1 ? ContextReviewMode.Cloze : ContextReviewMode.Meaning;
+            var surface = ctx.Text[ctx.Start..ctx.End];
             var prompt = mode == ContextReviewMode.Cloze ? FormatCloze(ctx.Text, ctx.Start, ctx.End) : ctx.Text;
             questions.Add(new ContextReviewQuestion(
                 entry.Id,
                 entry.Text,
+                surface,
                 entry.Meaning,
                 mode,
                 IsContextQuestion: true,
@@ -150,12 +169,13 @@ public static class ContextReviewPlanner
         ArgumentNullException.ThrowIfNull(entries);
         var limit = Math.Max(1, maxQuestions);
         var legacy = entries
-            .Where(e => e is not null && !string.IsNullOrWhiteSpace(e.Id) && FirstValidContext(e) is null)
+            .Where(e => e is not null && !string.IsNullOrWhiteSpace(e.Id) && LatestValidContext(e) is null)
             .OrderBy(e => ParseLastReviewedMs(e.Review?.LastAt))
             .ThenBy(e => e.Id, StringComparer.Ordinal)
             .Take(limit)
             .Select(e => new ContextReviewQuestion(
                 e.Id,
+                e.Text,
                 e.Text,
                 string.IsNullOrWhiteSpace(e.Meaning) ? e.Translation : e.Meaning,
                 ContextReviewMode.LegacyFlip,
@@ -258,6 +278,8 @@ public sealed class ContextReviewSession
                 LastSaveFailed = false;
                 return ContextReviewRateStatus.ReadOnlyPracticed;
             case VocabularyReviewResult.Missing:
+                _questions.RemoveAt(_index);
+                IsRevealed = false;
                 LastSaveFailed = false;
                 return ContextReviewRateStatus.Missing;
             default:

@@ -221,15 +221,23 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
 
   const emptyReview = () => ({ right: 0, wrong: 0, lastAt: "" });
 
+  function splitsSurrogatePair(text, index) {
+    if (typeof text !== "string" || !Number.isInteger(index) || index <= 0 || index >= text.length) return false;
+    const prev = text.charCodeAt(index - 1);
+    const next = text.charCodeAt(index);
+    return prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+  }
+
   /**
    * Checks a context (the sentence a word was met in) that came in a message: { text, start, end, evidence }. Null
    * when it cannot be stored: a text that is blank or over 600 characters, start and end that are not integers with
-   * 0 <= start < end <= text.length, more than 3 evidence phrases or a phrase over 80 characters.
+   * 0 <= start < end <= text.length or that split a UTF-16 surrogate pair, more than 3 evidence phrases or a phrase over 80 characters.
    */
   function sanitizeContext(raw) {
     if (!isObject(raw) || typeof raw.text !== "string" || raw.text.trim() === "" || raw.text.length > MAX_CONTEXT_TEXT) return null;
     const { start, end } = raw;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end || end > raw.text.length) return null;
+    if (splitsSurrogatePair(raw.text, start) || splitsSurrogatePair(raw.text, end)) return null;
     let evidence = [];
     if (raw.evidence !== undefined && raw.evidence !== null) {
       if (!Array.isArray(raw.evidence) || raw.evidence.length > MAX_EVIDENCE) return null;
@@ -788,14 +796,34 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
       Number.isInteger(ctx.end) &&
       ctx.start >= 0 &&
       ctx.start < ctx.end &&
-      ctx.end <= ctx.text.length
+      ctx.end <= ctx.text.length &&
+      !splitsSurrogatePair(ctx.text, ctx.start) &&
+      !splitsSurrogatePair(ctx.text, ctx.end)
     );
   }
 
-  function firstValidReviewContext(entry) {
+  function contextAddedMs(ctx) {
+    const raw = ctx && typeof ctx.addedAt === "string" ? ctx.addedAt : "";
+    if (isBlank(raw)) return -Infinity;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : -Infinity;
+  }
+
+  // Picks the valid context with the newest addedAt; equal timestamps preserve storage order.
+  // Invalid newer contexts are skipped without altering stored data.
+  function latestValidReviewContext(entry) {
     if (!isObject(entry) || entry.kind !== "word" || !Array.isArray(entry.contexts)) return null;
-    for (const ctx of entry.contexts) if (isValidReviewContext(ctx)) return ctx;
-    return null;
+    let best = null;
+    let bestMs = -Infinity;
+    for (const ctx of entry.contexts) {
+      if (!isValidReviewContext(ctx)) continue;
+      const ms = contextAddedMs(ctx);
+      if (best === null || ms > bestMs) {
+        best = ctx;
+        bestMs = ms;
+      }
+    }
+    return best;
   }
 
   function lastReviewedMs(entry) {
@@ -821,7 +849,7 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     const eligible = [];
     for (const e of Array.isArray(entries) ? entries : []) {
       if (!isObject(e) || typeof e.id !== "string" || isBlank(e.id)) continue;
-      const ctx = firstValidReviewContext(e);
+      const ctx = latestValidReviewContext(e);
       if (!ctx) continue;
       eligible.push({ entry: e, ctx: ctx, lastMs: lastReviewedMs(e) });
     }
@@ -853,6 +881,7 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
 
     const questions = chosen.map((item, i) => {
       const mode = i === 1 ? "cloze" : "meaning";
+      const surface = item.ctx.text.slice(item.ctx.start, item.ctx.end);
       const promptText =
         mode === "cloze"
           ? item.ctx.text.slice(0, item.ctx.start) + CLOZE_BLANK + item.ctx.text.slice(item.ctx.end)
@@ -860,6 +889,7 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
       return {
         entryId: item.entry.id,
         term: item.entry.text,
+        surface: surface,
         meaning: str(item.entry.meaning),
         mode: mode,
         isContextQuestion: true,
@@ -877,13 +907,14 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
   function planLegacyFlipRound(entries, maxQuestions = 3) {
     const limit = Math.max(1, Number.isInteger(maxQuestions) ? maxQuestions : 3);
     const list = (Array.isArray(entries) ? entries : [])
-      .filter((e) => isObject(e) && typeof e.id === "string" && !isBlank(e.id) && !firstValidReviewContext(e))
+      .filter((e) => isObject(e) && typeof e.id === "string" && !isBlank(e.id) && !latestValidReviewContext(e))
       .map((e) => ({ entry: e, lastMs: lastReviewedMs(e) }))
       .sort((a, b) => (a.lastMs !== b.lastMs ? a.lastMs - b.lastMs : compareOrdinal(a.entry.id, b.entry.id)))
       .slice(0, limit)
       .map(({ entry }) => ({
         entryId: entry.id,
         term: entry.text,
+        surface: entry.text,
         meaning: str(entry.meaning) || str(entry.translation),
         mode: "legacyFlip",
         isContextQuestion: false,
@@ -949,6 +980,12 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
           revealed = false;
           return "recorded";
         }
+        if (res && res.reason === "missing") {
+          questions.splice(index, 1);
+          lastSaveFailed = false;
+          revealed = false;
+          return "missing";
+        }
         if (res && res.reason === "readOnly") {
           lastSaveFailed = false;
           return "readOnlyPracticed";
@@ -1013,6 +1050,7 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     addSense,
     addContext,
     recordReview,
+    splitsSurrogatePair,
     planReviewRound,
     planLegacyFlipRound,
     createReviewSession,

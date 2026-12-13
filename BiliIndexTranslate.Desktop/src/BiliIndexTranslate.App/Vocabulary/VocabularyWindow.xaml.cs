@@ -487,9 +487,12 @@ public partial class VocabularyWindow : Window
         }
 
         ReviewErrorText.Visibility = Visibility.Collapsed;
+        if (status == ContextReviewRateStatus.Missing)
+            StatusText.Text = Loc.T("Review_Missing");
         if (_reviewSession.IsFinished)
         {
-            StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
+            if (status != ContextReviewRateStatus.Missing)
+                StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
             _reviewSession = null;
             ReviewPanel.Visibility = Visibility.Collapsed;
             return;
@@ -553,7 +556,18 @@ public partial class VocabularyWindow : Window
 
         if (revealed)
         {
-            ReviewMeaningText.Text = q.Mode == ContextReviewMode.Cloze ? $"{q.Term} — {q.Meaning}" : q.Meaning;
+            if (q.Mode == ContextReviewMode.Cloze)
+            {
+                var answer = string.IsNullOrEmpty(q.Surface) ? q.Term : q.Surface;
+                var lemma = !string.IsNullOrEmpty(q.Term) && !string.Equals(q.Term, answer, StringComparison.OrdinalIgnoreCase)
+                    ? $" ({q.Term})"
+                    : string.Empty;
+                ReviewMeaningText.Text = $"{answer}{lemma} — {q.Meaning}";
+            }
+            else
+            {
+                ReviewMeaningText.Text = q.Meaning;
+            }
             if (q.Evidence.Count > 0)
             {
                 ReviewEvidenceText.Text = Loc.T("Review_EvidenceLabel", string.Join(" · ", q.Evidence));

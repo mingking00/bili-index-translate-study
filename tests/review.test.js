@@ -7,6 +7,9 @@ const vocab = require("../bili-index-translate/vocab.js");
 const shared = JSON.parse(
   fs.readFileSync(path.join(__dirname, "shared", "review-round-sample.json"), "utf8")
 );
+const edgeCases = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "shared", "review-edge-cases.json"), "utf8")
+);
 
 describe("R3 offline 3-sentence review (cross-platform parity with Desktop ContextReviewPlanner)", () => {
   it("selects the exact same order, modes and cloze prompt as Desktop on the shared fixture", () => {
@@ -199,5 +202,51 @@ describe("R3 offline 3-sentence review (cross-platform parity with Desktop Conte
     }
     assert.equal(ro.doc.getElementById("reviewPanel").hidden, true);
     assert.equal(ro.sent.filter((m) => m.type === "BILI_VOCAB_REVIEW").length, 0);
+  });
+
+  it("R4/R5/R6: preserves exact cloze surface slice, picks newest valid addedAt context, and rejects surrogate-pair splits", () => {
+    // R4: exact surface slice [start, end) ("charged" vs lemma "charge", "In charge of" preserving case/spaces).
+    const r4 = vocab.planReviewRound(edgeCases.r4_inflected_and_phrase);
+    assert.equal(r4.questions[1].entryId, "r4-q2-charged");
+    assert.equal(r4.questions[1].mode, "cloze");
+    assert.equal(r4.questions[1].term, "charge");
+    assert.equal(r4.questions[1].surface, "charged");
+    assert.equal(r4.questions[1].promptText, "They ____ a fee for late returns.");
+    assert.equal(r4.questions[2].surface, "In charge of");
+
+    // R5: newest addedAt wins; equal addedAt keeps storage order; invalid newest falls back without mutating stored data.
+    const r5 = vocab.planReviewRound(edgeCases.r5_newest_context);
+    const byId5 = Object.fromEntries(r5.questions.map((q) => [q.entryId, q]));
+    assert.equal(byId5["r5-newer-wins"].sentence, "Hotels charge a resort fee on Dec 11.");
+    assert.equal(byId5["r5-same-time-keeps-order"].sentence, "They run a bakery.");
+    assert.equal(byId5["r5-invalid-newest-falls-back"].sentence, "We walked along the river bank.");
+
+    // R6: surrogate-pair split [0, 1) on leading "🔋" is rejected; entry with only broken surrogate falls back to legacy flip,
+    // while entry with broken newer context falls back to valid older context; sanitizeContext also rejects surrogate splits.
+    const r6 = vocab.planReviewRound(edgeCases.r6_surrogate_split);
+    assert.equal(r6.questions.length, 1);
+    assert.equal(r6.questions[0].entryId, "r6-broken-newer-falls-back-to-valid");
+    assert.equal(r6.questions[0].surface, "battery");
+    const r6Legacy = vocab.planLegacyFlipRound(edgeCases.r6_surrogate_split);
+    assert.deepEqual(
+      r6Legacy.questions.map((q) => q.entryId),
+      ["r6-only-broken-surrogate"]
+    );
+    assert.equal(vocab.sanitizeContext({ text: "🔋 Charge the battery now.", start: 0, end: 1 }), null);
+    assert.equal(vocab.sanitizeContext({ text: "🔋 Charge the battery now.", start: 1, end: 5 }), null);
+  });
+
+  it("R3 (session core): missing entry on rate removes it cleanly from the round without scoring", () => {
+    const round = vocab.planReviewRound(shared.entries);
+    const session = vocab.createReviewSession(round, {
+      readOnly: false,
+      recordReview: () => ({ ok: false, reason: "missing" })
+    });
+    session.reveal();
+    assert.equal(session.rate(true), "missing");
+    assert.equal(session.rememberedCount, 0);
+    assert.equal(session.totalCount, 2);
+    assert.equal(session.currentQuestion.entryId, "e-new-a");
+    assert.equal(session.isRevealed, false);
   });
 });
