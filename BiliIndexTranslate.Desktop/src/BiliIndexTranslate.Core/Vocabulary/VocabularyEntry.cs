@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Study;
 
 namespace BiliIndexTranslate.Core.Vocabulary;
@@ -121,6 +122,34 @@ public sealed record VocabularyEntry
             ExampleTarget = card.Example?.Target ?? string.Empty,
             SourceLanguage = deck.SourceLanguage ?? string.Empty,
             TargetLanguage = targetLanguage,
+            AddedAt = (addedAt ?? DateTimeOffset.UtcNow).ToUniversalTime(),
+        };
+
+    /// <summary>Builds a schema v2 word entry + validated context sentence from an R1 context explanation.</summary>
+    public static VocabularyEntry ForContextExplain(ContextExplainResult explain, string targetLanguage, DateTimeOffset? addedAt = null)
+    {
+        var now = (addedAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var ctx = ContextFromExplain(explain, now);
+        var validCtx = VocabularyContext.Check(ctx);
+        return new VocabularyEntry
+        {
+            Kind = VocabularyKind.Word,
+            Text = explain.Answer.Term.Trim(),
+            Meaning = explain.Answer.Meaning.Trim(),
+            SourceLanguage = explain.Answer.SourceLanguage ?? string.Empty,
+            TargetLanguage = targetLanguage,
+            AddedAt = now,
+            Contexts = validCtx is null ? [] : [validCtx],
+        };
+    }
+
+    public static VocabularyContext ContextFromExplain(ContextExplainResult explain, DateTimeOffset? addedAt = null)
+        => new()
+        {
+            Text = explain.Span.Sentence,
+            Start = explain.Span.Start,
+            End = explain.Span.End,
+            Evidence = explain.Answer.Evidence.Select(e => e.Phrase).ToArray(),
             AddedAt = (addedAt ?? DateTimeOffset.UtcNow).ToUniversalTime(),
         };
 

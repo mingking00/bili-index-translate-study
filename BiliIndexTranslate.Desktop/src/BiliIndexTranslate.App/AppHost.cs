@@ -16,6 +16,7 @@ using BiliIndexTranslate.App.Uia;
 using BiliIndexTranslate.App.Updates;
 using BiliIndexTranslate.App.Vision;
 using BiliIndexTranslate.App.Vocabulary;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
@@ -54,6 +55,8 @@ internal sealed class AppHost : IDisposable
     private readonly HttpTranslationTransport _transport = new();
     private readonly OpenAiCompatibleTranslator _translator;
     private readonly StudyCardService _studyService;
+    private readonly ContextExplainService _contextExplainService;
+    private readonly ContextExplainSessionCoordinator _contextExplainCoordinator;
     private readonly VisionTranslationService _visionService;
     private readonly TranslationCoordinator _coordinator;
 
@@ -102,6 +105,8 @@ internal sealed class AppHost : IDisposable
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
         _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20), new HttpRetry(log: m => _log.Info("translate", m)));
         _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30), new HttpRetry(log: m => _log.Info("study", m)));
+        _contextExplainService = new ContextExplainService(_transport, timeout: TimeSpan.FromSeconds(30), retry: new HttpRetry(log: m => _log.Info("deep-read", m)));
+        _contextExplainCoordinator = new ContextExplainSessionCoordinator(_contextExplainService);
         _visionService = new VisionTranslationService(_transport, TimeSpan.FromSeconds(35), new HttpRetry(log: m => _log.Info("vision", m)));
         _coordinator = new TranslationCoordinator(_translator, _cache, Post, _timings, _log, maxConcurrency: 2, postPartial: PostBackground);
         _theme = new ThemeManager(app) { Log = message => _log.Info("app", "theme: " + message) };
@@ -168,7 +173,30 @@ internal sealed class AppHost : IDisposable
                     req = req with { Model = modelOverride };
                 return _studyService.GenerateAsync(req, ct, onPartial);
             },
-            new VocabularyCardActions(_vocabulary, () => _settings));
+            new VocabularyCardActions(_vocabulary, () => _settings),
+            (selId, reqId, span, ct) =>
+            {
+                var s = _settings;
+                var target = s.ResolvedTargetLanguage;
+                var req = new ContextExplainRequest(
+                    selId,
+                    reqId,
+                    span,
+                    s.ApiFormat,
+                    s.BaseUrl,
+                    s.ApiKey,
+                    s.Model,
+                    target.Code,
+                    target.PromptName,
+                    s.SourceLanguage,
+                    s.UseRelay,
+                    s.RelayPrefix,
+                    ServiceConfigId: $"{s.ApiFormat}:{s.UseRelay}",
+                    GlossaryText: s.GlossaryText);
+                return _contextExplainCoordinator.ExplainActiveAsync(req, ct);
+            },
+            () => _contextExplainCoordinator.CancelActive(),
+            () => ContextExplainService.IsProtocolSupported(_settings.ApiFormat));
         _popup.Configure(_settings.TextScale, _settings.ShowOriginalByDefault);
         _vision = new VisionController(
             _popup,
@@ -602,6 +630,7 @@ internal sealed class AppHost : IDisposable
         if (serviceChanged)
         {
             _studyService.ClearVolatileCache();
+            _contextExplainService.ClearCache();
             _visionService.ClearVolatileCache();
             _log.Info("settings", $"service: format={_settings.ApiFormat} target={_settings.TargetLanguage} model={_settings.Model} vision={_settings.VisionModel} relay={_settings.UseRelay} host={ServiceLabels.HostOf(_settings)}");
         }
@@ -707,6 +736,8 @@ internal sealed class AppHost : IDisposable
 
         SafeDispose(_vision);
         _studyService.ClearVolatileCache();
+        _contextExplainCoordinator.Dispose();
+        _contextExplainService.ClearCache();
         _visionService.ClearVolatileCache();
         _activateWait?.Unregister(null);
         _activateEvent?.Dispose();
