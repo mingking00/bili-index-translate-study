@@ -78,6 +78,8 @@ public class SelectionCardTests
             Assert.True(Retry.WhileFalse(() => ui.FindInApp("SelectionCount")?.Name == "8 words",
                 TimeSpan.FromSeconds(3)).Success, ui.DiagnosticsLog());
             Assert.Null(ui.FindInApp("RereadButton"));
+            Assert.Contains("clipboard", ui.CaptionText());
+            Assert.Equal(2, ui.Mock.ChatRequests.Count);
         });
     }
 

@@ -70,6 +70,9 @@ public sealed class ReadingSession
 
     private void OnTrigger(TriggerKind kind)
     {
+        // A delayed accessibility event from before Ctrl+C must not overwrite the explicit result.
+        // A new mouse, keyboard or hotkey gesture is still accepted.
+        if (kind == TriggerKind.UiaEvent && IsPopupVisible && _current?.Origin == SelectionOrigin.Clipboard) return;
         _probeRetried = false; // every new trigger gets its own single retry
         if (kind == TriggerKind.Hotkey)
         {
@@ -177,7 +180,7 @@ public sealed class ReadingSession
         }
         _suppressed = null;
 
-        if (IsPopupVisible && snapshot.SameSelectionAs(_current))
+        if (IsPopupVisible && snapshot.SameSelectionAs(_current) && snapshot.Origin == _current?.Origin)
         {
             _current = snapshot;
             if (snapshot.Anchor is { } a) Emit(new SessionEffect.UpdateAnchor(_selectionId, a));

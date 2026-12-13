@@ -96,7 +96,10 @@ internal sealed class ProbeController : IDisposable
     /// <summary>The session started tracking a card's selection: follow its window.</summary>
     public void BeginTracking(long selectionId, SelectionSnapshot snapshot)
     {
-        _trackedSelectionId = selectionId;
+        // A clipboard result follows the source window's lifetime, never the previous UIA range.
+        _refreshWatchdog.Stop();
+        _trackedSelectionId = snapshot.Origin == SelectionOrigin.Clipboard ? 0 : selectionId;
+        if (_trackedSelectionId == 0) _observer.ClearTracking();
         _tracker().Begin(new IntPtr(snapshot.SourceWindow), snapshot.ProcessId);
     }
 
@@ -257,7 +260,7 @@ internal sealed class ProbeController : IDisposable
 
     public void RequestRefresh()
     {
-        if (_trackedSelectionId == 0) return;
+        if (_trackedSelectionId == 0) { _tracker().RefreshCompleted(); return; }
         _observer.RequestRefresh(_trackedSelectionId, Policy());
         _refreshWatchdog.Stop();
         _refreshWatchdog.Interval = TimeSpan.FromMilliseconds(RefreshWatchdogMs);
@@ -266,9 +269,9 @@ internal sealed class ProbeController : IDisposable
 
     public void OnRefreshCompleted(long selectionId, GeometryUpdate update)
     {
+        if (selectionId != _trackedSelectionId) return;
         _refreshWatchdog.Stop();
         _tracker().RefreshCompleted();
-        if (selectionId != _trackedSelectionId) return;
         _dispatch(new SessionEvent.GeometryRefreshed(selectionId, update));
     }
 

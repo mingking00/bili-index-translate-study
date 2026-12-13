@@ -257,6 +257,29 @@ public class ReadingSessionTests
     }
 
     [Fact]
+    public void ClipboardCorrection_IgnoresPassiveUpdatesUntilNextUserGesture()
+    {
+        var s = new ReadingSession();
+        var (req, old, _) = SelectText(s, "Launch.");
+        s.Handle(new SessionEvent.TranslationCompleted(req, Ok("发射。")));
+        var probe = Single<SessionEffect.RequestProbe>(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.Hotkey))).ProbeId;
+        var corrected = Snap("Launch. The crew will try again at dawn.") with
+        {
+            Origin = SelectionOrigin.Clipboard, AnchoredAtPointer = true,
+        };
+        var fx = s.Handle(new SessionEvent.ProbeCompleted(probe, new ProbeOutcome.Selected(corrected)));
+        var next = Single<SessionEffect.StartTranslation>(fx);
+        Assert.Empty(s.Handle(new SessionEvent.GeometryRefreshed(old, new GeometryUpdate.SelectionChanged())));
+        Assert.Empty(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent)));
+        s.Handle(new SessionEvent.TranslationCompleted(next.RequestId, Ok("发射。团队会在黎明再试。")));
+        Assert.Empty(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent)));
+        Assert.Equal(corrected, s.CurrentSelection);
+        var key = Probe(s, StartTimer(s, TriggerKind.KeyUp));
+        var fresh = s.Handle(new SessionEvent.ProbeCompleted(key, new ProbeOutcome.Selected(Snap("Fresh text."))));
+        Assert.Equal("Fresh text.", Single<SessionEffect.StartTranslation>(fresh).Snapshot.Text);
+    }
+
+    [Fact]
     public void GeometryUpdates_ForOldSelection_AreIgnored()
     {
         var s = new ReadingSession();
