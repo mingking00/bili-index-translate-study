@@ -63,10 +63,10 @@ internal sealed class VocabularyCardActions
             : _store.FindHeadword(VocabularyKind.Word, explain.Answer.Term, explain.Answer.SourceLanguage, TargetCode);
 
     public string SaveContextExplainNewWord(ContextExplainResult explain)
-        => Message(_store.AddWord(VocabularyEntry.ForContextExplain(explain, TargetCode)).Result);
+        => Message(_store.AddWord(VocabularyEntry.ForContextExplain(explain, TargetCode), VocabularyEntry.ContextFromExplain(explain)).Result);
 
     public string SaveContextExplainNewSense(ContextExplainResult explain)
-        => Message(_store.AddSense(VocabularyEntry.ForContextExplain(explain, TargetCode)).Result);
+        => Message(_store.AddSense(VocabularyEntry.ForContextExplain(explain, TargetCode), VocabularyEntry.ContextFromExplain(explain)).Result);
 
     public string AddContextToSense(string entryId, ContextExplainResult explain)
         => Message(_store.AddContext(entryId, VocabularyEntry.ContextFromExplain(explain)));
