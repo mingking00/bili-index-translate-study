@@ -384,6 +384,24 @@ public class ReadingSessionTests
         Assert.Equal(SessionState.Idle, s.State);
     }
 
+    [Theory]
+    [InlineData("Quick")]
+    [InlineData("Quick brown fox jumps over the lazy dog.")]
+    public void LongDragReturningOneWord_DelaysTranslationForExactlyOneRecheck(string second)
+    {
+        var session = new ReadingSession();
+        var first = Probe(session, StartTimer(session));
+        var suspect = Snap("Quick") with { ShortRead = true };
+        var pending = session.Handle(new SessionEvent.ProbeCompleted(first, new ProbeOutcome.Selected(suspect)));
+        Assert.DoesNotContain(pending, e => e is SessionEffect.StartTranslation);
+        var timer = Single<SessionEffect.StartStabilizationTimer>(pending);
+        var next = Probe(session, timer.TimerId);
+        var verified = second == "Quick" ? suspect : Snap(second);
+        var effects = session.Handle(new SessionEvent.ProbeCompleted(next, new ProbeOutcome.Selected(verified)));
+        Assert.Equal(second, Single<SessionEffect.StartTranslation>(effects).Snapshot.Text);
+        Assert.DoesNotContain(effects, e => e is SessionEffect.StartStabilizationTimer);
+    }
+
     // ---- single retry after an unsupported or failed automatic probe ---------------------------
 
     [Fact]

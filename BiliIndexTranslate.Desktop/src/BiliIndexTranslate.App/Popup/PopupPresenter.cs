@@ -81,6 +81,7 @@ internal sealed class PopupPresenter : IDisposable
     public event Action? PinRequested;
     public event Action? CloseRequested;
     public event Action? RetryRequested;
+    public event Action<PopupWindow>? RereadRequested;
     public event Action? SettingsRequested;
     public event Action<double>? TextScaleChanged;
     public event Action<bool>? ShowOriginalChanged;
@@ -159,6 +160,7 @@ internal sealed class PopupPresenter : IDisposable
         w.PinRequested += () => PinRequested?.Invoke();
         w.CloseRequested += () => { if (ReferenceEquals(w, _window)) CloseRequested?.Invoke(); else ClosePinned(w); };
         w.RetryRequested += () => RetryRequested?.Invoke();
+        w.RereadRequested += () => { if (ReferenceEquals(w, _window) && _visible) RereadRequested?.Invoke(w); };
         w.SettingsRequested += () => SettingsRequested?.Invoke();
         w.StudyRequested += () => ToggleStudy(w);
         w.SpeakRequested += slow => SpeakOriginal(w, slow);
@@ -201,6 +203,7 @@ internal sealed class PopupPresenter : IDisposable
         var sw = Stopwatch.StartNew();
         var w = Window;
         w.ShowTranslation(snapshot, result.Translation, caption);
+        if (result.UnconfirmedEnd) w.ShowNotice(Loc.T("Popup_Unconfirmed"));
         Present(snapshot.Anchor, firstShow: !_visible);
         _timings.Record(TimingCategory.Render, sw.Elapsed.TotalMilliseconds);
     }

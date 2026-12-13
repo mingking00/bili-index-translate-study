@@ -11,6 +11,7 @@ namespace BiliIndexTranslate.Core.Tests;
 internal sealed class ScriptedSseTransport : ISseTranslationTransport, IRawTranslationTransport
 {
     public string[] Chunks { get; set; } = [];
+    public StreamEnding Ending { get; set; }
     public string SseContentType { get; set; } = "text/event-stream";
     public string JsonBody { get; set; } = """{"choices":[{"message":{"content":"译文"}}]}""";
     /// <summary>Runs after each chunk has been handed over, with the chunk's index.</summary>
@@ -43,7 +44,7 @@ internal sealed class ScriptedSseTransport : ISseTranslationTransport, IRawTrans
             onDataLine(Chunks[i]);
             AfterChunk?.Invoke(i);
         }
-        return Task.FromResult(new TransportResponse(200, string.Empty, SseContentType));
+        return Task.FromResult(new TransportResponse(200, string.Empty, SseContentType) { Ending = Ending });
     }
 
     public static string Chunk(string text) => JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = text } } } });
@@ -332,6 +333,62 @@ public class StreamingCoordinatorTests
         lock (events) Assert.Equal(new[] { "partial#1:你", "partial#1:你好", "final:你好" }, events);
         var cached = coord.TryGetCached(Req("x"));
         Assert.Equal("你好", cached!.Translation);
+    }
+
+    [Theory]
+    [InlineData(StreamEnding.Done, "length")]
+    [InlineData(StreamEnding.SizeLimit, "")]
+    public async Task TruncatedResponse_IsNotCachedAndCanBeRetried(StreamEnding ending, string finish)
+    {
+        var t = new ScriptedSseTransport
+        {
+            Ending = ending,
+            Chunks = [ScriptedSseTransport.Chunk("半句"), JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = finish } } })],
+        };
+        var req = Req("The launch was postponed. They will try again at dawn.");
+        using var coord = new TranslationCoordinator(new OpenAiCompatibleTranslator(t), new TranslationCache(), a => a());
+        var done = new TaskCompletionSource<TranslationOutcome>();
+        coord.Start(1, req, (_, o) => done.SetResult(o), (_, _) => { });
+        var failure = Assert.IsType<TranslationOutcome.Failure>(await done.Task);
+        Assert.Equal("Err_IncompleteTranslation", failure.Error.TextKey);
+        Assert.Null(coord.TryGetCached(req));
+
+        t.Chunks = Chunks("发射推迟了。", "他们会在黎明时再试。");
+        t.Ending = StreamEnding.Done;
+        var retry = new TaskCompletionSource<TranslationOutcome>();
+        coord.Start(2, req, (_, o) => retry.SetResult(o), (_, _) => { });
+        Assert.IsType<TranslationOutcome.Success>(await retry.Task);
+        Assert.Equal("发射推迟了。他们会在黎明时再试。", coord.TryGetCached(req)?.Translation);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EofWithoutDone_KeepsTextButOnlyCachesAConfirmedStop(bool stop)
+    {
+        var t = new ScriptedSseTransport
+        {
+            Ending = StreamEnding.EndOfStream,
+            Chunks = [ScriptedSseTransport.Chunk("第一句。"), """{"choices":[{"delta":{"content":[{"text":"第二句。"}]}}]}""",
+                stop ? """{"choices":[{"finish_reason":"stop"}]}""" : """{"choices":[]}"""],
+        };
+        var req = Req("Sentence one. Sentence two.");
+        using var coord = new TranslationCoordinator(new OpenAiCompatibleTranslator(t), new TranslationCache(), a => a());
+        var done = new TaskCompletionSource<TranslationOutcome>();
+        coord.Start(1, req, (_, o) => done.SetResult(o), (_, _) => { });
+        var result = Assert.IsType<TranslationOutcome.Success>(await done.Task);
+        Assert.Equal("第一句。第二句。", result.Translation);
+        Assert.Equal(!stop, result.UnconfirmedEnd);
+        Assert.Equal(stop, coord.TryGetCached(req) is not null);
+    }
+
+    [Fact]
+    public void TruncatedPlainJson_IsNotACompletedTranslation()
+    {
+        const string body = """{"choices":[{"message":{"content":"半句"},"finish_reason":"length"}]}""";
+        Assert.False(ChatCompletionParser.TryParse(body, out var text, out var error));
+        Assert.Empty(text);
+        Assert.Contains("cut off", error);
     }
 
     [Fact]

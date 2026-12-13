@@ -42,6 +42,8 @@ public static class ChatCompletionParser
             }
 
             var first = choices[0];
+            if (first.ValueKind != JsonValueKind.Object) { error = ErrorText.En("Err_NoContent"); return false; }
+            if (FinishReason(first) == "length") { error = ErrorText.En("Err_IncompleteTranslation"); return false; }
             string? content = null;
             if (first.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object)
                 content = ReadContent(message);
@@ -93,8 +95,12 @@ public static class ChatCompletionParser
     /// through the HTTP status; <paramref name="error"/> then holds their message and the stream is over.
     /// </summary>
     public static string ReadStreamDelta(string dataJson, out string? error)
+        => ReadStreamDelta(dataJson, out error, out _);
+
+    internal static string ReadStreamDelta(string dataJson, out string? error, out string? finishReason)
     {
         error = null;
+        finishReason = null;
         try
         {
             using var doc = JsonDocument.Parse(dataJson);
@@ -110,10 +116,10 @@ public static class ChatCompletionParser
             if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
                 return string.Empty;
             var first = choices[0];
-            if (first.ValueKind == JsonValueKind.Object
-                && first.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object
-                && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
-                return content.GetString() ?? string.Empty;
+            if (first.ValueKind != JsonValueKind.Object) return string.Empty;
+            finishReason = FinishReason(first);
+            if (first.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
+                return ReadContent(delta) ?? string.Empty;
         }
         catch (JsonException) { }
         return string.Empty;
@@ -143,6 +149,10 @@ public static class ChatCompletionParser
             s = s["<think>".Length..].Trim();
         return s;
     }
+
+    private static string? FinishReason(JsonElement choice)
+        => choice.TryGetProperty("finish_reason", out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
 
     private static string? ReadContent(JsonElement message)
     {

@@ -59,6 +59,8 @@ public sealed class OpenAiCompatibleTranslator
         var canStream = format == ApiFormat.OpenAi && onPartial is not null && _transport is ISseTranslationTransport;
         var streamedContent = new StringBuilder();
         var lastShown = string.Empty;
+        var stopped = false;
+        var truncated = false;
         var body = format switch
         {
             ApiFormat.Deeplx => DeeplxProtocol.BuildRequestJson(request.Text, request.SourceLanguage, request.TargetLanguageCode),
@@ -97,7 +99,9 @@ public sealed class OpenAiCompatibleTranslator
                         dataJson =>
                         {
                             lineHandedOver = true;
-                            var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError);
+                            var delta = ChatCompletionParser.ReadStreamDelta(dataJson, out var streamError, out var reason);
+                            stopped |= reason == "stop";
+                            truncated |= reason == "length";
                             if (streamError is not null) throw ChatCompletionParser.StreamFailure(streamError, route);
                             if (delta.Length == 0) return;
                             streamedContent.Append(delta);
@@ -169,6 +173,9 @@ public sealed class OpenAiCompatibleTranslator
         }
         else if (canStream && string.Equals(response.ContentType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
+            if (truncated || response.Ending == StreamEnding.SizeLimit)
+                throw new TranslationException(ErrorText.Create(TranslationErrorKind.InvalidResponse,
+                    "Err_IncompleteTranslation", route, response.StatusCode) with { Retries = retries });
             parsed = ChatCompletionParser.TryFinalize(streamedContent.ToString(), out translation, out parseError);
         }
         else
@@ -190,7 +197,12 @@ public sealed class OpenAiCompatibleTranslator
             ApiFormat.Custom => (request.Custom ?? new CustomApiTemplate()).Label,
             _ => request.Model,
         };
-        return new TranslationResult(translation, route, sw.Elapsed.TotalMilliseconds, label, hitCount);
+        // Some compatible servers close without [DONE]. Keep their text visible, but do not cache
+        // an ambiguous EOF as a successful answer unless the model explicitly sent "stop".
+        return new TranslationResult(translation, route, sw.Elapsed.TotalMilliseconds, label, hitCount)
+        {
+            UnconfirmedEnd = response.Ending == StreamEnding.EndOfStream && !stopped,
+        };
     }
 
     /// <summary>The service's own message from a DeepLX error body ({"code":401,"message":"..."}), else nothing.</summary>

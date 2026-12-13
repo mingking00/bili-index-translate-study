@@ -68,6 +68,7 @@ public partial class PopupWindow : Window, IPopupSurface
     public event Action? PinRequested;
     public event Action? CloseRequested;
     public event Action? RetryRequested;
+    public event Action? RereadRequested;
     public event Action? SettingsRequested;
     public event Action? StudyRequested;
     /// <summary>Raised by the speaker button; the argument is true for Shift+click (slow).</summary>
@@ -125,6 +126,7 @@ public partial class PopupWindow : Window, IPopupSurface
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
         _layout = ReadingLayoutClassifier.Classify(snapshot.Text, null);
+        SelectionBar.Visibility = Visibility.Collapsed;
         LoadingPanel.Visibility = Visibility.Visible;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Collapsed;
@@ -158,7 +160,11 @@ public partial class PopupWindow : Window, IPopupSurface
         LoadingPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Visible;
-        if (!partial) BodyScroll.ScrollToTop();
+        if (!partial)
+        {
+            BodyScroll.ScrollToTop();
+            ShowSelectionCount(snapshot);
+        }
         Footer.Visibility = Visibility.Visible;
         StudyButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
         SpeakButton.Visibility = StudyButton.Visibility;
@@ -202,13 +208,16 @@ public partial class PopupWindow : Window, IPopupSurface
             TranslationErrorKind.InvalidResponse => Loc.T("Error_Invalid"),
             _ => Loc.T("Popup_Failed"),
         };
-        var hint = ErrorText.Hint(error, Loc.Instance.Language);
+        var incomplete = error.TextKey == "Err_IncompleteTranslation";
+        var hint = incomplete ? null : ErrorText.Hint(error, Loc.Instance.Language);
         ErrorMessage.Text = ErrorText.Message(error, Loc.Instance.Language);
         ErrorHint.Text = hint ?? string.Empty;
         ErrorHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         LoadingPanel.Visibility = Visibility.Collapsed;
-        BodyScroll.Visibility = Visibility.Collapsed;
+        // Leave already rendered partial text readable beneath the error. Copy/save remain disabled.
+        if (!incomplete) BodyScroll.Visibility = Visibility.Collapsed;
         OriginalPanel.Visibility = Visibility.Collapsed;
+        SelectionBar.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Visible;
         Footer.Visibility = Visibility.Visible;
         StudyButton.Visibility = Visibility.Collapsed;
@@ -221,6 +230,22 @@ public partial class PopupWindow : Window, IPopupSurface
         PinButton.IsEnabled = false;
         ApplyTypography();
         RaiseLiveRegionChanged(ErrorMessage);
+    }
+
+    private void ShowSelectionCount(SelectionSnapshot snapshot)
+    {
+        SelectionBar.Visibility = snapshot.Origin is SelectionOrigin.UiAutomation or SelectionOrigin.Clipboard
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (SelectionBar.Visibility != Visibility.Visible) return;
+        RereadButton.Visibility = !IsPinned && snapshot.Origin == SelectionOrigin.UiAutomation
+            ? Visibility.Visible : Visibility.Collapsed;
+        var text = snapshot.Text.Trim();
+        SelectionCount.Text = SelectionSummary.EnglishWords(text) switch
+        {
+            0 => Loc.T("Popup_Chars", text.Length),
+            1 => Loc.T(snapshot.ShortRead ? "Popup_ShortRead" : "Popup_OneWord"),
+            var n => Loc.T("Popup_Words", n),
+        };
     }
 
     public void SetShowOriginal(bool show)
@@ -249,6 +274,7 @@ public partial class PopupWindow : Window, IPopupSurface
         Card.Cursor = pinned ? Cursors.SizeAll : null;
         if (pinned)
         {
+            RereadButton.Visibility = Visibility.Collapsed;
             SetCaption(Loc.T("Popup_PinnedCaption"));
             SetControlsVisible(true);
         }
@@ -436,6 +462,7 @@ public partial class PopupWindow : Window, IPopupSurface
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
+    private void OnRereadClick(object sender, RoutedEventArgs e) => RereadRequested?.Invoke();
     private void OnRetryClick(object sender, RoutedEventArgs e) => RetryRequested?.Invoke();
     private void OnSettingsClick(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
     private void OnSpeakClick(object sender, RoutedEventArgs e)

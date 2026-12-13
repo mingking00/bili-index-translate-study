@@ -5,7 +5,10 @@ namespace BiliIndexTranslate.Core.Translation;
 
 public abstract record TranslationOutcome
 {
-    public sealed record Success(string Translation, RequestRoute Route, bool FromCache, double ElapsedMs) : TranslationOutcome;
+    public sealed record Success(string Translation, RequestRoute Route, bool FromCache, double ElapsedMs) : TranslationOutcome
+    {
+        public bool UnconfirmedEnd { get; init; }
+    }
     public sealed record Failure(TranslationError Error) : TranslationOutcome;
 }
 
@@ -130,10 +133,15 @@ public sealed class TranslationCoordinator : IDisposable
             await _concurrency.WaitAsync(token).ConfigureAwait(false);
             acquired = true;
             var result = await _translator.TranslateAsync(request, token, partialSink).ConfigureAwait(false);
-            _cache.Set(CacheKey.For(request), result.Translation, result.Route);
+            token.ThrowIfCancellationRequested();
+            if (!result.UnconfirmedEnd) _cache.Set(CacheKey.For(request), result.Translation, result.Route);
+            else _log?.Warn("translate", $"unconfirmed end of stream #{requestId}, not cached");
             _timings?.Record(TimingCategory.Http, result.ElapsedMs);
             _log?.Info("translate", $"ok #{requestId} via {result.Route} {result.ElapsedMs:0} ms, {request.Text.Length} chars → {result.Translation.Length} chars");
-            outcome = new TranslationOutcome.Success(result.Translation, result.Route, false, result.ElapsedMs);
+            outcome = new TranslationOutcome.Success(result.Translation, result.Route, false, result.ElapsedMs)
+            {
+                UnconfirmedEnd = result.UnconfirmedEnd,
+            };
         }
         catch (TranslationException ex)
         {

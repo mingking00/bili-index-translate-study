@@ -113,6 +113,7 @@ public sealed class ReadingSession
         switch (outcome)
         {
             case ProbeOutcome.Selected s:
+                if (s.Snapshot.ShortRead && TryScheduleRetry(mode, shortRead: true)) break;
                 OnSelected(s.Snapshot, mode);
                 break;
 
@@ -143,20 +144,23 @@ public sealed class ReadingSession
     }
 
     /// <summary>
-    /// Schedules one more automatic probe after an unsupported or failed one. A freshly started browser can answer
+    /// Schedules one more automatic probe after a long drag returned a single word, or an unsupported or failed probe. A freshly started browser can answer
     /// before its page is in the accessibility tree (Chrome reports only its window pane, Firefox can time out), and
     /// the selection is readable a moment later. Only while no card is shown, at most once per trigger; "no selection"
     /// (a plain click) is never retried, and explicit requests have their own clipboard fallback.
     /// </summary>
-    private bool TryScheduleRetry(ProbeMode mode)
+    private bool TryScheduleRetry(ProbeMode mode, bool shortRead = false)
     {
         if (mode != ProbeMode.Auto || _probeRetried || Options.ProbeRetryDelayMs <= 0 || !Options.AutoTranslate) return false;
-        if (State != SessionState.SelectionPending) return false;
+        if (State != SessionState.SelectionPending && !(shortRead && State == SessionState.Dismissed)) return false;
+        if (shortRead) State = SessionState.SelectionPending;
         _probeRetried = true;
         CancelTimer();
         _timerId = NextId();
-        Report(DiagnosticLevel.Info, "probe", $"retrying once in {Options.ProbeRetryDelayMs} ms");
-        Emit(new SessionEffect.StartStabilizationTimer(_timerId, Options.ProbeRetryDelayMs));
+        var delay = shortRead ? Math.Min(120, Options.ProbeRetryDelayMs) : Options.ProbeRetryDelayMs;
+        var reason = shortRead ? "single word after long drag, " : "";
+        Report(DiagnosticLevel.Info, "probe", $"{reason}retrying once in {delay} ms");
+        Emit(new SessionEffect.StartStabilizationTimer(_timerId, delay));
         return true;
     }
 

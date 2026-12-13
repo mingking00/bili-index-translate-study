@@ -54,6 +54,20 @@
           </StackPanel>
         </StackPanel>
 
+        <Grid x:Name="SelectionBar" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,5">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="SelectionCount" FontFamily="{StaticResource Ui.FontFamily}" FontSize="11.5"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                     Foreground="{DynamicResource Popup.TextSecondary}" />
+          <Button x:Name="RereadButton" Grid.Column="1" Style="{StaticResource TextActionButton}"
+                  Padding="6,2" Margin="0" FontSize="11.5" Content="{loc:Tr Popup_Reread}"
+                  ToolTip="{loc:Tr Popup_RereadTip}" AutomationProperties.HelpText="{loc:Tr Popup_RereadTip}"
+                  Click="OnRereadClick" />
+        </Grid>
+
         <!-- Translation -->
         <ScrollViewer x:Name="BodyScroll" Grid.Row="1" Style="{StaticResource ThinScrollViewer}" Visibility="Collapsed">
           <TextBlock x:Name="TranslationText"

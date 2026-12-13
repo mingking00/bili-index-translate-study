@@ -37,6 +37,28 @@ public class SelectionCardTests
     }
 
     [Fact]
+    public void TwoSentenceSelection_ReachesTheRequestIntact_AndShowsTheWordCount()
+    {
+        using var ui = new UiSession(Name());
+        ui.Guard(() =>
+        {
+            const string source = "The crew put off the launch when thick fog rolled in. They will try again at dawn.";
+            var box = ui.TargetWindow.FindFirstDescendant(ui.Automation.ConditionFactory.ByAutomationId("SourceText"));
+            Assert.NotNull(box);
+            box.AsTextBox().Text = source;
+            ui.SelectAll();
+            ui.WaitForCardText(Full);
+            var body = Assert.Single(ui.Mock.ChatRequests).Body;
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var message = doc.RootElement.GetProperty("messages").EnumerateArray()
+                .Single(m => m.GetProperty("role").GetString() == "user");
+            Assert.Equal(source, message.GetProperty("content").GetString());
+            Assert.Equal("17 words", ui.FindInApp("SelectionCount")?.Properties.Name.ValueOrDefault);
+            Assert.NotNull(ui.FindInApp("RereadButton"));
+        });
+    }
+
+    [Fact]
     public void Card_fills_in_while_streaming()
     {
         using var ui = new UiSession(Name());

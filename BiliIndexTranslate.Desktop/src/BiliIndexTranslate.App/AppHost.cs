@@ -76,6 +76,7 @@ internal sealed class AppHost : IDisposable
 
     private long _stabTimerId;
     private long _graceSelectionId;
+    private PxPoint? _dragStart;
     private long _triggerTimestamp;
     private long _requestStartTimestamp; // network requests only (not cache hits); cleared once the first text is on screen
     private VisionController _vision = null!;
@@ -195,6 +196,7 @@ internal sealed class AppHost : IDisposable
             if (_vision.RetryLast()) return;
             Dispatch(new SessionEvent.UserRetry());
         };
+        _popup.RereadRequested += RereadSelection;
         _popup.SettingsRequested += _windows.OpenSettings;
         _popup.TextScaleChanged += scale => { _settings.TextScale = scale; _saver.ScheduleSave(); };
         _popup.ShowOriginalChanged += show => { _settings.ShowOriginalByDefault = show; _saver.ScheduleSave(); };
@@ -452,6 +454,7 @@ internal sealed class AppHost : IDisposable
         switch (e.Signal)
         {
             case InputSignal.MouseDown:
+                _dragStart = e.Point;
                 if (!_popup.HitTest(e.Point))
                 {
                     if (_popup.IsStudyVisible) _popup.HideStudy();
@@ -462,7 +465,8 @@ internal sealed class AppHost : IDisposable
 
             case InputSignal.MouseUp:
                 if (_popup.HitTest(e.Point)) return;
-                _probes.NotePointer(e.Point);
+                _probes.NotePointer(e.Point, _dragStart);
+                _dragStart = null;
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.MouseUp));
                 break;
@@ -508,6 +512,32 @@ internal sealed class AppHost : IDisposable
         var root = hwnd == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
         var isSource = _tracker.IsTracking && (root == _tracker.Root || hwnd == _tracker.Root);
         Dispatch(new SessionEvent.ForegroundChanged(isOurs || isSource));
+    }
+
+    private bool _rereading;
+
+    // Only the labelled button invokes this path. Auto selection must never synthesize Ctrl+C.
+    private async void RereadSelection(PopupWindow window)
+    {
+        if (_rereading || _vision.IsActive || _session.State != SessionState.ShowingTranslation
+            || _session.CurrentSelection is not { Origin: SelectionOrigin.UiAutomation } source) return;
+        var id = _session.CurrentSelectionId;
+        bool IsSource() => source.SourceWindow != 0 && NativeMethods.GetForegroundWindow().ToInt64() == source.SourceWindow;
+        if (!IsSource()) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+
+        _rereading = true;
+        string? text;
+        try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+        finally { _rereading = false; }
+        if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
+            || _vision.IsActive || !IsSource()) return;
+        if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+        if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
+        if (text.Trim() == source.Text.Trim()) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
+
+        _probes.SetPendingClipboardText(text);
+        _triggerTimestamp = Stopwatch.GetTimestamp();
+        Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
     }
 
     private void TranslateClipboard()
