@@ -192,7 +192,8 @@ internal sealed class AppHost : IDisposable
                     s.UseRelay,
                     s.RelayPrefix,
                     ServiceConfigId: $"{s.ApiFormat}:{s.UseRelay}",
-                    GlossaryText: s.GlossaryText);
+                    GlossaryText: null,
+                    IncludeGlossary: false);
                 return _contextExplainCoordinator.ExplainActiveAsync(req, ct);
             },
             () => _contextExplainCoordinator.CancelActive(),

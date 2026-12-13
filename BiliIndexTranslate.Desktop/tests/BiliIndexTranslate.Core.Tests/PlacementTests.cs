@@ -119,6 +119,25 @@ public class PlacementTests
         Assert.Equal(48.0, PopupPlacer.MaxBodyHeightLogical(tiny));
     }
 
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void SplitDeepReadBodyHeights_BoundsTranslationDeepReadAndTokensAcrossDpiScales(double scale)
+    {
+        var mon = new MonitorArea(new PxRect(0, 0, 1920, 1080), new PxRect(0, 0, 1920, 1032), scale, true, $"1080p-{scale}");
+        var bodyMax = PopupPlacer.MaxBodyHeightLogical(mon);
+        var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(bodyMax);
+
+        Assert.True(translationMax >= 48.0, $"translationMax={translationMax}");
+        Assert.True(deepReadMax >= 48.0, $"deepReadMax={deepReadMax}");
+        Assert.InRange(tokensMax, 44.0, 84.0);
+        Assert.True(tokensMax <= deepReadMax, $"tokensMax={tokensMax} > deepReadMax={deepReadMax}");
+        // Translation body + deep-read body + deep-read header chrome (34 DIP) must fit inside the monitor's body budget.
+        Assert.True(translationMax + deepReadMax + 34.0 <= bodyMax + 0.01,
+            $"scale={scale}: {translationMax} + {deepReadMax} + 34 > {bodyMax}");
+    }
+
     [Fact]
     public void MultiLine_AnchorsAboveTopLine_CenteredOnFirstLine()
     {

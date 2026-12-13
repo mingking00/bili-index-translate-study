@@ -47,6 +47,7 @@ public partial class PopupWindow : Window, IPopupSurface
     private int _noticeGen;
 
     private double _textScale = 1.0;
+    private double _maxBodyHeight = 320;
     private ReadingLayout _layout = ReadingLayout.Paragraph;
     private bool _showOriginal;
     private bool _dragging;
@@ -144,6 +145,7 @@ public partial class PopupWindow : Window, IPopupSurface
         StudyButton.Visibility = Visibility.Collapsed;
         DeepReadButton.Visibility = Visibility.Collapsed;
         DeepReadPanel.Visibility = Visibility.Collapsed;
+        ApplyBodyHeightBudget();
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
@@ -179,7 +181,11 @@ public partial class PopupWindow : Window, IPopupSurface
         Footer.Visibility = Visibility.Visible;
         StudyButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
         DeepReadButton.Visibility = hasSource && !partial && DeepReadAvailable ? Visibility.Visible : Visibility.Collapsed;
-        if (!partial) DeepReadPanel.Visibility = Visibility.Collapsed;
+        if (!partial)
+        {
+            DeepReadPanel.Visibility = Visibility.Collapsed;
+            ApplyBodyHeightBudget();
+        }
         SpeakButton.Visibility = StudyButton.Visibility;
         SaveWordButton.Visibility = hasSource && !partial ? Visibility.Visible : Visibility.Collapsed;
         if (hasSource && !partial) RefreshVocabularyStar();
@@ -236,6 +242,7 @@ public partial class PopupWindow : Window, IPopupSurface
         StudyButton.Visibility = Visibility.Collapsed;
         DeepReadButton.Visibility = Visibility.Collapsed;
         DeepReadPanel.Visibility = Visibility.Collapsed;
+        ApplyBodyHeightBudget();
         SpeakButton.Visibility = Visibility.Collapsed;
         SaveWordButton.Visibility = Visibility.Collapsed;
         SetStudyOpen(false);
@@ -299,7 +306,23 @@ public partial class PopupWindow : Window, IPopupSurface
     public void SetSizeLimits(double maxCardWidth, double maxBodyHeight)
     {
         Card.MaxWidth = Math.Max(120, maxCardWidth);
-        BodyScroll.MaxHeight = Math.Max(48, maxBodyHeight);
+        _maxBodyHeight = Math.Max(48, maxBodyHeight);
+        ApplyBodyHeightBudget();
+    }
+
+    private void ApplyBodyHeightBudget()
+    {
+        if (DeepReadPanel.Visibility == Visibility.Visible)
+        {
+            var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(_maxBodyHeight);
+            BodyScroll.MaxHeight = translationMax;
+            DeepReadScroll.MaxHeight = deepReadMax;
+            DeepReadTokensScroll.MaxHeight = tokensMax;
+        }
+        else
+        {
+            BodyScroll.MaxHeight = _maxBodyHeight;
+        }
     }
 
     public void ApplyTextScale(double scale)
@@ -328,12 +351,27 @@ public partial class PopupWindow : Window, IPopupSurface
 
     public void ScrollBy(int wheelDelta)
     {
-        if (BodyScroll.Visibility != Visibility.Visible) return;
         var lines = -wheelDelta / 120.0 * 3;
+        if (DeepReadPanel.Visibility == Visibility.Visible)
+        {
+            if (DeepReadTokensScroll.IsMouseOver && DeepReadTokensScroll.ScrollableHeight > 0)
+            {
+                DeepReadTokensScroll.ScrollToVerticalOffset(DeepReadTokensScroll.VerticalOffset + lines * 20);
+                return;
+            }
+            if (DeepReadScroll.IsMouseOver && DeepReadScroll.ScrollableHeight > 0)
+            {
+                DeepReadScroll.ScrollToVerticalOffset(DeepReadScroll.VerticalOffset + lines * 20);
+                return;
+            }
+        }
+        if (BodyScroll.Visibility != Visibility.Visible) return;
         BodyScroll.ScrollToVerticalOffset(BodyScroll.VerticalOffset + lines * TranslationText.LineHeight);
     }
 
-    public bool CanScroll => BodyScroll.Visibility == Visibility.Visible && BodyScroll.ScrollableHeight > 0;
+    public bool CanScroll =>
+        (BodyScroll.Visibility == Visibility.Visible && BodyScroll.ScrollableHeight > 0) ||
+        (DeepReadPanel.Visibility == Visibility.Visible && (DeepReadScroll.ScrollableHeight > 0 || DeepReadTokensScroll.ScrollableHeight > 0));
 
     private void SetControlsVisible(bool visible)
     {
@@ -498,10 +536,18 @@ public partial class PopupWindow : Window, IPopupSurface
         if (!controller.IsOpen)
         {
             DeepReadPanel.Visibility = Visibility.Collapsed;
+            ApplyBodyHeightBudget();
             return;
         }
 
+        var wasCollapsed = DeepReadPanel.Visibility != Visibility.Visible;
         DeepReadPanel.Visibility = Visibility.Visible;
+        ApplyBodyHeightBudget();
+        if (wasCollapsed)
+        {
+            DeepReadScroll.ScrollToTop();
+            DeepReadTokensScroll.ScrollToTop();
+        }
 
         DeepReadTokensPanel.Children.Clear();
         var tokenStyle = TryFindResource("TextActionButton") as Style;
@@ -582,6 +628,13 @@ public partial class PopupWindow : Window, IPopupSurface
             DeepReadErrorText.Text = ErrorText.Message(err, Loc.Instance.Language);
             RaiseLiveRegionChanged(DeepReadErrorText);
         }
+
+        if (controller.Stage == DeepReadStage.PreviewReady)
+            DeepReadConfirmButton.BringIntoView();
+        else if (controller.Stage == DeepReadStage.Explained && DeepReadSaveButton.Visibility == Visibility.Visible)
+            DeepReadSaveButton.BringIntoView();
+        else if (controller.Stage == DeepReadStage.Failed)
+            DeepReadRetryButton.BringIntoView();
     }
 
     private void RenderDeepReadPreviewSentence(ContextTargetSpan span, ContextExplainResult? result, int? activeEvidenceIdx)

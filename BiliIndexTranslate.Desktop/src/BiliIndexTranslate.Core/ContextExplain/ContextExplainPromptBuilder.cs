@@ -70,7 +70,11 @@ public static class ContextExplainPromptBuilder
 
     public static string BuildRequestJson(ContextExplainRequest request, string effectiveModel)
     {
-        var hits = GlossaryEngine.MatchHits(request.GlossaryText, request.Span.Sentence);
+        // Only send matched glossary terms when explicitly opted in; default deep-read sends strictly
+        // the previewed target and single sentence.
+        IReadOnlyList<GlossaryEntry> hits = request.IncludeGlossary
+            ? GlossaryEngine.MatchHits(request.GlossaryText, request.Span.Sentence)
+            : Array.Empty<GlossaryEntry>();
         var body = new JsonObject
         {
             ["model"] = effectiveModel,

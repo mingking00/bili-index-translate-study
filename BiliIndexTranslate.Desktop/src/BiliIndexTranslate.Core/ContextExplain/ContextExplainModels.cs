@@ -87,7 +87,8 @@ public sealed record ContextExplainRequest(
     bool UseRelay = false,
     string RelayPrefix = "",
     string? ServiceConfigId = null,
-    string? GlossaryText = null);
+    string? GlossaryText = null,
+    bool IncludeGlossary = false);
 
 public sealed record ContextExplainAnswer(
     string Term,

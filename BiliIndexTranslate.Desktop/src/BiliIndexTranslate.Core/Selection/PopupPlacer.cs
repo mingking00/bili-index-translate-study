@@ -88,4 +88,20 @@ public static class PopupPlacer
         var scale = Math.Max(0.5, monitor.Scale);
         return Math.Max(minBodyLogical, maxH / scale - chromeLogical);
     }
+
+    /// <summary>
+    /// Splits the card's logical body height budget between the main translation scroll viewer and the
+    /// inline deep-read scroll viewer (plus a bounded token-picker scroll height) so long paragraphs at
+    /// 100%-200% DPI keep both the last line of the translation and DeepRead Send/Save/Close controls reachable.
+    /// </summary>
+    public static (double TranslationMaxHeight, double DeepReadMaxHeight, double TokensMaxHeight)
+        SplitDeepReadBodyHeights(double maxBodyLogical, double deepReadHeaderChromeLogical = 34, double minPaneLogical = 48)
+    {
+        var total = Math.Max(minPaneLogical * 2, maxBodyLogical);
+        var usable = Math.Max(minPaneLogical * 2, total - deepReadHeaderChromeLogical);
+        var translationMax = Math.Max(minPaneLogical, Math.Floor(usable * 0.40));
+        var deepReadMax = Math.Max(minPaneLogical, Math.Floor(usable - translationMax));
+        var tokensMax = Math.Clamp(Math.Floor(deepReadMax * 0.38), 44, 84);
+        return (translationMax, deepReadMax, tokensMax);
+    }
 }

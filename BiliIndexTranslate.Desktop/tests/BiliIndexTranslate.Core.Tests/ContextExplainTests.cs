@@ -211,6 +211,49 @@ public class ContextExplainTests
         Assert.DoesNotContain("They will try again at dawn.", body, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task DeepRead_ZeroRequestsBeforeConfirm_AndDefaultPromptExcludesGlossarySentinel()
+    {
+        const string sentinel = "SYNTHETIC_GLOSSARY_SENTINEL_9911";
+        var glossary = $"fog => {sentinel}\nlaunch => LAUNCH_SENTINEL_2233";
+        var transport = new ScriptedTransport((_, _, _, _, _) =>
+            Task.FromResult(new TransportResponse(
+                200,
+                ChatCompletion("""{"term":"put off","meaning":"推迟，延期","evidence":["the launch","thick fog rolled in"],"sourceLang":"en-US"}"""),
+                "application/json")));
+        var service = new ContextExplainService(transport);
+
+        var controller = new DeepReadController();
+        controller.Open(selectionId: 77, CanonicalParagraph);
+        var putIdx = controller.Tokens.First(t => t.Text == "put").Index;
+        var offIdx = controller.Tokens.First(t => t.Text == "off").Index;
+        controller.SelectToken(putIdx, extendRange: false);
+        controller.SelectToken(offIdx, extendRange: true);
+
+        // Zero network requests before the user explicitly confirms send.
+        Assert.Equal(DeepReadStage.PreviewReady, controller.Stage);
+        Assert.Equal(0, transport.Calls);
+
+        await controller.ConfirmExplainAsync(
+            (selId, reqId, span) => MakeRequest(span, selId, reqId, glossary: glossary),
+            (req, ct) => service.ExplainAsync(req, ct)!);
+
+        Assert.Equal(1, transport.Calls);
+        var defaultBody = transport.Bodies[0];
+        Assert.Contains("【put off】", defaultBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinel, defaultBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("LAUNCH_SENTINEL_2233", defaultBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("术语参考", defaultBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("They will try again at dawn.", defaultBody, StringComparison.Ordinal);
+
+        // Explicit opt-in includes matched glossary terms and uses a separate cache key.
+        var optInReq = MakeRequest(controller.PendingSpan!, selectionId: 78, requestId: 2, glossary: glossary) with { IncludeGlossary = true };
+        var optInRes = await service.ExplainAsync(optInReq, CancellationToken.None);
+        Assert.False(optInRes.IsCached);
+        Assert.Equal(2, transport.Calls);
+        Assert.Contains(sentinel, transport.Bodies[1], StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(ApiFormat.Deeplx)]
     [InlineData(ApiFormat.Custom)]

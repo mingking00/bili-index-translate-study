@@ -23,7 +23,9 @@ public readonly record struct ContextExplainCacheKey(
         var configId = string.IsNullOrWhiteSpace(request.ServiceConfigId)
             ? normalizedEndpoint
             : $"{request.ServiceConfigId.Trim()}|{normalizedEndpoint}";
-        var glossarySig = GlossaryEngine.Signature(GlossaryEngine.MatchHits(request.GlossaryText, request.Span.Sentence));
+        var glossarySig = request.IncludeGlossary
+            ? GlossaryEngine.Signature(GlossaryEngine.MatchHits(request.GlossaryText, request.Span.Sentence))
+            : string.Empty;
         return new ContextExplainCacheKey(
             request.Span.Sentence,
             request.Span.Start,
