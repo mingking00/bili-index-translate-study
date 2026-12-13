@@ -228,7 +228,14 @@ function contextNode(context) {
     const at = text.indexOf(phrase);
     if (at >= 0) marks.push([at, at + phrase.length]);
   }
-  const hasBold = Number.isInteger(context.start) && Number.isInteger(context.end) && context.start >= 0 && context.start < context.end && context.end <= text.length;
+  const hasBold =
+    Number.isInteger(context.start) &&
+    Number.isInteger(context.end) &&
+    context.start >= 0 &&
+    context.start < context.end &&
+    context.end <= text.length &&
+    !V.splitsSurrogatePair(text, context.start) &&
+    !V.splitsSurrogatePair(text, context.end);
   const bold = hasBold ? [context.start, context.end] : null;
   const cuts = new Set([0, text.length]);
   for (const [a, b] of marks) {
@@ -623,6 +630,18 @@ async function send(message) {
   }
 }
 
+// Review saves use their own per-session saving lock instead of global state.busy so closing and
+// immediately starting a new review round is never blocked by a draining request from an older session.
+async function sendReview(message) {
+  try {
+    const res = await chrome.runtime.sendMessage(message);
+    if (res && res.reason === "noRoomForUpgrade") state.noRoom = true;
+    return res;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function deleteSelected() {
   const ids = visibleEntries().filter((e) => state.selected.has(e.id)).map((e) => e.id);
   if (ids.length === 0) return;
@@ -735,6 +754,13 @@ async function upgradeWithoutCopy() {
 
 // ---- R3 offline 3-sentence review ----------------------------------------------------------------
 
+let reviewSessionSeq = 0;
+let reviewAttemptSeq = 0;
+
+function nextReviewAttemptId(sessionId, entryId) {
+  return "rev-" + sessionId + "-" + (++reviewAttemptSeq) + "-" + entryId;
+}
+
 function startReview() {
   if (state.entries.length === 0) {
     say(tr("vocab.reviewEmpty"), true);
@@ -750,18 +776,28 @@ function startReview() {
     say(tr("vocab.reviewEmpty"), true);
     return;
   }
+  const sessionId = ++reviewSessionSeq;
+  state.reviewSaving = false;
   state.review = {
-    questions: round.questions,
+    sessionId: sessionId,
+    questions: round.questions.slice(),
     readOnly: state.status !== "ok",
     index: 0,
     revealed: false,
-    lastSaveFailed: false,
+    errorKind: null, // null | "saveFailed" | "unknown"
+    attemptId: null,
     ratedIds: new Set(),
     remembered: 0,
     again: 0,
     skipped: 0
   };
   renderReview();
+}
+
+function formatClozeReveal(q) {
+  const answer = q.surface || q.term;
+  const showLemma = q.term && q.term.toLowerCase() !== answer.toLowerCase();
+  return answer + (showLemma ? " (" + q.term + ")" : "") + " — " + q.meaning;
 }
 
 function renderReview() {
@@ -800,17 +836,24 @@ function renderReview() {
     promptEl.textContent = q.promptText;
   }
 
+  const blockRate = state.reviewSaving || r.errorKind === "unknown";
   $("reviewAnswer").hidden = !r.revealed;
   $("reviewReveal").hidden = r.revealed;
   $("reviewRemember").hidden = !r.revealed;
   $("reviewAgain").hidden = !r.revealed;
-  $("reviewRemember").disabled = state.reviewSaving;
-  $("reviewAgain").disabled = state.reviewSaving;
-  $("reviewError").hidden = !r.lastSaveFailed;
-  $("reviewError").textContent = r.lastSaveFailed ? tr("vocab.reviewSaveFailed") : "";
+  $("reviewRemember").disabled = blockRate;
+  $("reviewAgain").disabled = blockRate;
+  $("reviewSkip").disabled = state.reviewSaving;
+  $("reviewError").hidden = !r.errorKind;
+  $("reviewError").textContent =
+    r.errorKind === "unknown"
+      ? tr("vocab.reviewUnknown")
+      : r.errorKind === "saveFailed"
+        ? tr("vocab.reviewSaveFailed")
+        : "";
 
   if (r.revealed) {
-    $("reviewMeaning").textContent = q.mode === "cloze" ? q.term + " — " + q.meaning : q.meaning;
+    $("reviewMeaning").textContent = q.mode === "cloze" ? formatClozeReveal(q) : q.meaning;
     const evEl = $("reviewEvidence");
     if (Array.isArray(q.evidence) && q.evidence.length > 0) {
       evEl.hidden = false;
@@ -823,60 +866,121 @@ function renderReview() {
 }
 
 function revealReview() {
-  if (!state.review) return;
+  if (!state.review || state.reviewSaving) return;
   state.review.revealed = true;
   renderReview();
 }
 
 async function rateReview(remembered) {
   const r = state.review;
-  if (!r || !r.revealed || state.reviewSaving || r.index >= r.questions.length) return;
+  if (!r || !r.revealed || state.reviewSaving || r.errorKind === "unknown" || r.index >= r.questions.length) return;
   const q = r.questions[r.index];
   if (r.ratedIds.has(q.entryId)) return;
 
   if (r.readOnly) {
     r.ratedIds.add(q.entryId);
     if (remembered) r.remembered++; else r.again++;
-    r.lastSaveFailed = false;
+    r.errorKind = null;
+    r.attemptId = null;
     r.index++;
     r.revealed = false;
     finishOrRenderReview();
     return;
   }
 
+  const capturedSessionId = r.sessionId;
+  const capturedIndex = r.index;
+  const capturedEntryId = q.entryId;
+  const attemptId = r.attemptId || nextReviewAttemptId(capturedSessionId, capturedEntryId);
+  r.attemptId = attemptId;
+
   state.reviewSaving = true;
   renderReview();
   try {
-    if (r.lastSaveFailed) await load();
-    const res = await send({ type: "BILI_VOCAB_REVIEW", id: q.entryId, correct: Boolean(remembered) });
+    if (r.errorKind === "saveFailed") await load();
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+
+    const res = await sendReview({ type: "BILI_VOCAB_REVIEW", id: capturedEntryId, correct: Boolean(remembered), attemptId: attemptId });
+    // Drop late callbacks if the session was closed, restarted, or moved while awaiting.
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+
     if (res && res.ok) {
-      r.ratedIds.add(q.entryId);
+      r.ratedIds.add(capturedEntryId);
       if (remembered) r.remembered++; else r.again++;
-      r.lastSaveFailed = false;
+      r.errorKind = null;
+      r.attemptId = null;
       r.index++;
       r.revealed = false;
       finishOrRenderReview();
-    } else {
-      r.lastSaveFailed = true;
+      return;
+    }
+
+    if (res && res.reason === "missing") {
+      r.questions.splice(capturedIndex, 1);
+      r.errorKind = null;
+      r.attemptId = null;
+      r.revealed = false;
+      say(tr("vocab.reviewMissing"), false);
+      if (r.index >= r.questions.length) {
+        state.review = null;
+      }
+      renderReview();
+      return;
+    }
+
+    if (res && res.reason === "readOnly") {
+      r.readOnly = true;
+      r.errorKind = null;
+      r.attemptId = null;
+      say(tr("vocab.reviewReadOnly"), false);
+      renderReview();
+      return;
+    }
+
+    if (res && res.ok === false) {
+      // Explicit write rejection ("failed" / "noRoomForUpgrade"): safe to retry with the same attemptId.
+      r.errorKind = "saveFailed";
+      renderReview();
+      return;
+    }
+
+    // res is null/undefined: receipt lost, commit state is unknown. Reload first; do NOT allow blind double-count retry.
+    await load();
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+    if (!state.entries.some((e) => e.id === capturedEntryId)) {
+      r.questions.splice(capturedIndex, 1);
+      r.errorKind = null;
+      r.attemptId = null;
+      r.revealed = false;
+      say(tr("vocab.reviewMissing"), false);
+      if (r.index >= r.questions.length) state.review = null;
+      renderReview();
+      return;
+    }
+    r.errorKind = "unknown";
+    renderReview();
+  } finally {
+    if (state.review === r && r.sessionId === capturedSessionId) {
+      state.reviewSaving = false;
       renderReview();
     }
-  } finally {
-    state.reviewSaving = false;
-    renderReview();
   }
 }
 
 function skipReview() {
   const r = state.review;
-  if (!r || r.index >= r.questions.length) return;
+  if (!r || state.reviewSaving || r.index >= r.questions.length) return;
   r.skipped++;
-  r.lastSaveFailed = false;
+  r.errorKind = null;
+  r.attemptId = null;
   r.index++;
   r.revealed = false;
   finishOrRenderReview();
 }
 
 function closeReview() {
+  reviewSessionSeq++;
+  state.reviewSaving = false;
   state.review = null;
   renderReview();
 }

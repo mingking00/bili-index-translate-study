@@ -249,4 +249,172 @@ describe("R3 offline 3-sentence review (cross-platform parity with Desktop Conte
     assert.equal(session.currentQuestion.entryId, "e-new-a");
     assert.equal(session.isRevealed, false);
   });
+
+  it("R1/R2/R3/R4 (browser UI): blocks skip during save, guards late callbacks, handles lost receipt & missing entry, and reveals cloze surface", async () => {
+    const vm = require("node:vm");
+    const { storageArea } = require("./support/fake-storage");
+    const { documentFromHtml } = require("./support/fake-dom");
+    const EXT = path.resolve(__dirname, "../bili-index-translate");
+    const html = fs.readFileSync(path.join(EXT, "vocabulary.html"), "utf8");
+    const source = fs.readFileSync(path.join(EXT, "vocabulary.js"), "utf8");
+    const i18n = require(path.join(EXT, "i18n.js"));
+    const speech = require(path.join(EXT, "speech.js"));
+
+    async function mount(entries, onSend) {
+      const local = { [vocab.STORAGE_KEY]: { schemaVersion: 2, entries: JSON.parse(JSON.stringify(entries)) } };
+      const sync = { uiLang: "zh-CN" };
+      const doc = documentFromHtml(html);
+      const sent = [];
+      const ctx = {
+        document: doc,
+        window: { confirm: () => true, addEventListener() {} },
+        URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
+        Blob,
+        setTimeout: (fn, ms) => {
+          const t = setTimeout(fn, ms);
+          if (t.unref) t.unref();
+          return t;
+        },
+        clearTimeout,
+        console,
+        BiliVocab: vocab,
+        BiliI18n: i18n,
+        BiliSpeech: speech,
+        chrome: {
+          runtime: {
+            sendMessage: async (msg) => {
+              sent.push(msg);
+              return onSend(msg, local);
+            }
+          },
+          storage: {
+            local: storageArea(local),
+            sync: storageArea(sync),
+            onChanged: { addListener() {} }
+          }
+        }
+      };
+      vm.runInNewContext(source, ctx);
+      doc.dispatch("DOMContentLoaded");
+      await new Promise((r) => setTimeout(r, 20));
+      return { doc, sent, local };
+    }
+
+    // R1: Delayed save + Skip click during save must advance ONLY 1 question (Q1 -> Q2, never Q1 -> Q3),
+    // and a late callback after Close + Restart must NOT mutate the new session.
+    let resolveDelayed;
+    const r1 = await mount(shared.entries, () => new Promise((res) => { resolveDelayed = res; }));
+    r1.doc.getElementById("reviewStart").click();
+    r1.doc.getElementById("reviewReveal").click();
+    r1.doc.getElementById("reviewRemember").click();
+    assert.equal(r1.doc.getElementById("reviewSkip").disabled, true);
+    r1.doc.getElementById("reviewSkip").click(); // must be ignored while saving
+    resolveDelayed({ ok: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(r1.doc.getElementById("reviewPrompt").textContent, shared.expected.q2PromptText);
+
+    // Late callback after close + restart must not advance the new session.
+    r1.doc.getElementById("reviewReveal").click();
+    r1.doc.getElementById("reviewRemember").click();
+    const staleResolve = resolveDelayed;
+    r1.doc.getElementById("reviewClose").click();
+    r1.doc.getElementById("reviewStart").click();
+    staleResolve({ ok: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(r1.doc.getElementById("reviewTitle").textContent.includes("1 / 3"), true);
+
+    // R2: Lost receipt (background committed right: 0->1, channel threw/returned null) must NOT allow blind retry to double-count to 2.
+    let bgCommits = 0;
+    const r2 = await mount(shared.entries, (msg, local) => {
+      if (msg.type === "BILI_VOCAB_REVIEW") {
+        bgCommits++;
+        const e = local[vocab.STORAGE_KEY].entries.find((x) => x.id === msg.id);
+        e.review.right++;
+        return null; // simulated lost receipt
+      }
+      return { ok: true };
+    });
+    r2.doc.getElementById("reviewStart").click();
+    r2.doc.getElementById("reviewReveal").click();
+    r2.doc.getElementById("reviewRemember").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(bgCommits, 1);
+    assert.equal(r2.doc.getElementById("reviewError").hidden, false);
+    assert.equal(r2.doc.getElementById("reviewRemember").disabled, true);
+    assert.equal(r2.doc.getElementById("reviewAgain").disabled, true);
+    assert.equal(r2.doc.getElementById("reviewSkip").disabled, false);
+    r2.doc.getElementById("reviewRemember").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(bgCommits, 1); // never double-counted
+
+    // R2b: Explicit write rejection ({ ok: false, reason: "failed" }) keeps Remember/Again enabled for safe retry.
+    let failOnce = true;
+    const r2Retry = await mount(shared.entries, (msg) => {
+      if (msg.type === "BILI_VOCAB_REVIEW" && failOnce) {
+        failOnce = false;
+        return { ok: false, reason: "failed" };
+      }
+      return { ok: true };
+    });
+    r2Retry.doc.getElementById("reviewStart").click();
+    r2Retry.doc.getElementById("reviewReveal").click();
+    r2Retry.doc.getElementById("reviewRemember").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(r2Retry.doc.getElementById("reviewError").hidden, false);
+    assert.equal(r2Retry.doc.getElementById("reviewRemember").disabled, false);
+    r2Retry.doc.getElementById("reviewRemember").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(r2Retry.doc.getElementById("reviewError").hidden, true);
+    assert.equal(r2Retry.doc.getElementById("reviewTitle").textContent.includes("2 / 3"), true);
+
+    // R3: Deleted entry ("missing") removes item from round cleanly without retry loop or error prompt.
+    const r3 = await mount(shared.entries, () => ({ ok: false, reason: "missing" }));
+    r3.doc.getElementById("reviewStart").click();
+    r3.doc.getElementById("reviewReveal").click();
+    r3.doc.getElementById("reviewRemember").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(r3.doc.getElementById("reviewError").hidden, true);
+    assert.equal(r3.doc.getElementById("reviewTitle").textContent.includes("1 / 2"), true);
+    assert.equal(r3.doc.getElementById("reviewPrompt").textContent, "They ____ a fee for late returns.");
+
+    // R4: Cloze reveal displays exact surface slice "charged" (preserving tense/case/spaces) alongside lemma "charge".
+    const r4 = await mount(edgeCases.r4_inflected_and_phrase, () => ({ ok: true }));
+    r4.doc.getElementById("reviewStart").click();
+    r4.doc.getElementById("reviewSkip").click(); // move to Q2 cloze ("charged")
+    r4.doc.getElementById("reviewReveal").click();
+    assert.equal(r4.doc.getElementById("reviewPrompt").textContent, "They ____ a fee for late returns.");
+    assert.equal(r4.doc.getElementById("reviewMeaning").textContent.includes("charged"), true);
+    assert.equal(r4.doc.getElementById("reviewMeaning").textContent.includes("charge"), true);
+
+    // R6 (detail view): surrogate-pair split [0, 1) renders plain text without bolding half a surrogate.
+    const r6View = await mount(edgeCases.r6_surrogate_split, () => ({ ok: true }));
+    assert.equal(r6View.doc.getElementById("detail").querySelectorAll("b").length, 0);
+  });
+
+  it("R2 (bg/vocab.js): deduplicates retried BILI_VOCAB_REVIEW calls sharing the same attemptId", async () => {
+    const { storageArea } = require("./support/fake-storage");
+    const local = { [vocab.STORAGE_KEY]: { schemaVersion: 2, entries: JSON.parse(JSON.stringify(shared.entries)) } };
+    const prevChrome = globalThis.chrome;
+    globalThis.chrome = { storage: { local: storageArea(local) } };
+    const bgPath = require.resolve("../bili-index-translate/bg/vocab.js");
+    delete require.cache[bgPath];
+    const bgVocab = require(bgPath);
+    try {
+      const first = await bgVocab.vocabReview({ id: "e-new-a", correct: true, attemptId: "att-unique-1" });
+      assert.equal(first.ok, true);
+      assert.equal(first.review.right, 1);
+
+      const retrySame = await bgVocab.vocabReview({ id: "e-new-a", correct: true, attemptId: "att-unique-1" });
+      assert.equal(retrySame.ok, true);
+      assert.equal(retrySame.deduplicated, true);
+      assert.equal(retrySame.review.right, 1);
+
+      const secondDistinct = await bgVocab.vocabReview({ id: "e-new-a", correct: true, attemptId: "att-unique-2" });
+      assert.equal(secondDistinct.ok, true);
+      assert.equal(secondDistinct.review.right, 2);
+    } finally {
+      delete require.cache[bgPath];
+      globalThis.chrome = prevChrome;
+    }
+  });
 });

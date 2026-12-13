@@ -310,6 +310,8 @@
       "vocab.reviewEvidence": "Clues: {0}",
       "vocab.reviewReadOnly": "Read-only vocabulary: you can practice offline, but results are not saved.",
       "vocab.reviewSaveFailed": "Save failed. Current item is kept; retry.",
+      "vocab.reviewUnknown": "Save confirmation was lost; this answer may already be recorded. Skip to continue without double-counting.",
+      "vocab.reviewMissing": "This entry was deleted and removed from this round.",
       "vocab.reviewDone": "Round complete: {0} remembered, {1} again, {2} skipped."
     },
 
@@ -611,6 +613,8 @@
       "vocab.reviewEvidence": "原句线索：{0}",
       "vocab.reviewReadOnly": "只读词库：可离线练习，本次不计分也不写入历史。",
       "vocab.reviewSaveFailed": "保存失败，已保留当前题，请重试。",
+      "vocab.reviewUnknown": "未收到保存回执，状态未确认（可能已记录）。为避免重复计分不再重提，请跳过继续。",
+      "vocab.reviewMissing": "该词条已从生词本删除，已移出本轮复习。",
       "vocab.reviewDone": "本轮完成：记得 {0} 题，再练 {1} 题，跳过 {2} 题。"
     }
   };
