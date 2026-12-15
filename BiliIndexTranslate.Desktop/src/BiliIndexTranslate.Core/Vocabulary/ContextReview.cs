@@ -163,6 +163,44 @@ public static class ContextReviewPlanner
         return new ContextReviewRound(questions, IsContextRound: true, AvailableContextCount: eligible.Count);
     }
 
+    /// <summary>Offline desktop round. Keep the extension's PlanRound ordering independent of scheduling.</summary>
+    public static ContextReviewRound PlanFsrsRound(IReadOnlyList<VocabularyEntry> entries, DateTimeOffset now,
+        int maxQuestions = DefaultRoundSize)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var eligible = entries.Where(e => e is not null && !string.IsNullOrWhiteSpace(e.Id))
+            .Select(e => (Entry: e, Context: LatestValidContext(e)))
+            .Where(item => item.Context is not null)
+            .OrderBy(item => Priority(item.Entry, item.Context!, now))
+            .ThenBy(item => item.Entry.Id, StringComparer.Ordinal)
+            .DistinctBy(item => item.Entry.Id, StringComparer.Ordinal)
+            .ToArray();
+        var questions = eligible.Take(Math.Max(1, maxQuestions)).Select((item, index) =>
+        {
+            var entry = item.Entry;
+            var ctx = item.Context!;
+            var mode = index == 1 ? ContextReviewMode.Cloze : ContextReviewMode.Meaning;
+            var prompt = mode == ContextReviewMode.Cloze ? FormatCloze(ctx.Text, ctx.Start, ctx.End) : ctx.Text;
+            return new ContextReviewQuestion(entry.Id, entry.Text, ctx.Text[ctx.Start..ctx.End], entry.Meaning,
+                mode, true, ctx.Text, ctx.Start, ctx.End, ctx.Evidence ?? [], prompt);
+        }).ToArray();
+        return new ContextReviewRound(questions, IsContextRound: true, AvailableContextCount: eligible.Length);
+    }
+
+    private static (int Bucket, double Recall, DateTimeOffset Due) Priority(VocabularyEntry entry, VocabularyContext context, DateTimeOffset now)
+    {
+        var review = entry.Review;
+        if (FsrsScheduler.IsDue(entry, now) && review.Fsrs is { } state)
+        {
+            // A passive-only card has an encounter timestamp but no explicit answer time.
+            var last = review.LastReviewedAt ?? context.AddedAt;
+            return (0, FsrsScheduler.Retrievability(state, last, now), default);
+        }
+        if (review?.Fsrs?.NextDueAt is { } due) return (3, 0, due);
+        // Give older V2 histories without schedules a first opportunity after new cards.
+        return (review is null or { Right: 0, Wrong: 0 } ? 1 : 2, 0, default);
+    }
+
     /// <summary>Fallback plain flip-card round for legacy entries that have no valid context sentences.</summary>
     public static ContextReviewRound PlanLegacyFlipRound(IReadOnlyList<VocabularyEntry> entries, int maxQuestions = DefaultRoundSize)
     {

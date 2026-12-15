@@ -39,7 +39,7 @@ public partial class MiniReviewWindow : Window
     private ContextReviewSession PlanSession()
     {
         var entries = _store.Entries;
-        var round = ContextReviewPlanner.PlanRound(entries);
+        var round = ContextReviewPlanner.PlanFsrsRound(entries, DateTimeOffset.UtcNow);
         if (round.Questions.Count == 0) round = ContextReviewPlanner.PlanLegacyFlipRound(entries);
         return new ContextReviewSession(round, _store.IsReadOnly, (id, remembered) => _store.RecordReview(id, remembered));
     }
@@ -62,6 +62,7 @@ public partial class MiniReviewWindow : Window
             ReviewPresentation.RenderHeader(_session, question, ReviewModeText, ReviewHeaderText, ReviewSteps);
             RenderQuestion(question);
             ReviewScroll.ScrollToTop();
+            if (BlindListenButton.IsChecked == true && !_session.IsRevealed) Speak();
         }
         else
         {
@@ -87,7 +88,10 @@ public partial class MiniReviewWindow : Window
     private void RenderQuestion(ContextReviewQuestion question)
     {
         var revealed = _session.IsRevealed;
-        ReviewPresentation.RenderQuestion(question, revealed, ReviewPromptText, ReviewKeysText, ReviewMeaningText, ReviewEvidenceText);
+        var blind = BlindListenButton.IsChecked == true;
+        ReviewPromptText.Visibility = blind && !revealed ? Visibility.Collapsed : Visibility.Visible;
+        ListeningCard.Visibility = blind && !revealed ? Visibility.Visible : Visibility.Collapsed;
+        ReviewPresentation.RenderQuestion(question, revealed, ReviewPromptText, ReviewKeysText, ReviewMeaningText, ReviewEvidenceText, blind);
         ReviewAnswerPanel.Visibility = ReviewRememberButton.Visibility = ReviewAgainButton.Visibility =
             revealed ? Visibility.Visible : Visibility.Collapsed;
         ReviewRevealButton.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
@@ -121,8 +125,33 @@ public partial class MiniReviewWindow : Window
     private void Speak() => ReviewPresentation.Speak(_session, _store, _speech, ReviewSpeechNotice);
 
     private void OnReviewKeyDown(object sender, KeyEventArgs e)
-        => ReviewPresentation.HandleKey(e, _session, ReviewRevealButton, ReviewAnotherRoundButton,
+    {
+        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None && !_session.IsFinished)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+            {
+                BlindListenButton.IsChecked = BlindListenButton.IsChecked != true;
+                ApplyListeningMode();
+            }
+            return;
+        }
+        ReviewPresentation.HandleKey(e, _session, ReviewRevealButton, ReviewAnotherRoundButton,
             Reveal, Rate, Skip, Speak, Restart, Close);
+    }
+
+    private void OnBlindListen(object sender, RoutedEventArgs e) => ApplyListeningMode();
+
+    private void ApplyListeningMode()
+    {
+        if (_session.CurrentQuestion is not { } question) return;
+        if (!_session.IsRevealed) ShowStep();
+        else
+        {
+            RenderQuestion(question);
+            ReviewScroll.Focus();
+        }
+    }
 
     private void OnReviewStart(object sender, RoutedEventArgs e) => Restart();
     private void OnReviewReveal(object sender, RoutedEventArgs e) => Reveal();

@@ -10,17 +10,20 @@ public sealed record VocabularyContextSegment(string Text, bool Bold, bool Highl
 /// </summary>
 public sealed record VocabularyContextLine(string Text, IReadOnlyList<VocabularyContextSegment> Segments)
 {
+    public DateTimeOffset AddedAt { get; init; }
+
     public static VocabularyContextLine For(VocabularyContext context)
-        => Split(context.Text ?? string.Empty, context.Start, context.End, context.Evidence ?? [], cloze: false);
+        => Split(context.Text ?? string.Empty, context.Start, context.End, context.Evidence ?? [], cloze: false)
+            with { AddedAt = context.AddedAt };
 
     /// <summary>Mark clues in the original sentence before replacing the target with a single bold blank.</summary>
-    public static VocabularyContextLine ForReview(ContextReviewQuestion question, bool revealed)
+    public static VocabularyContextLine ForReview(ContextReviewQuestion question, bool revealed, bool restoreCloze = false)
     {
         if (question.Mode == ContextReviewMode.LegacyFlip)
             return new(question.PromptText, [new(question.PromptText, Bold: false, Highlight: false)]);
 
         return Split(question.Sentence, question.Start, question.End, revealed ? question.Evidence : [],
-            question.Mode == ContextReviewMode.Cloze);
+            question.Mode == ContextReviewMode.Cloze && !(revealed && restoreCloze));
     }
 
     private static VocabularyContextLine Split(string text, int start, int end, IReadOnlyList<string> evidence, bool cloze)

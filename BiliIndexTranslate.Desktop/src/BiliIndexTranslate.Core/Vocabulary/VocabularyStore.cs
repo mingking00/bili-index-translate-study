@@ -316,6 +316,13 @@ public sealed class VocabularyStore
 
     /// <summary>Adds the sentence a word was met in to the saved word with this id (<paramref name="at"/> is when, default now).</summary>
     public VocabularyContextResult AddContext(string id, VocabularyContext context, DateTimeOffset? at = null)
+        => AddContextCore(id, context, at, fromEcho: false);
+
+    /// <summary>Save the new sentence and its reinforcement in one atomic write.</summary>
+    public VocabularyContextResult AddContextFromEcho(string id, VocabularyContext context, DateTimeOffset? at = null)
+        => AddContextCore(id, context, at, fromEcho: true);
+
+    private VocabularyContextResult AddContextCore(string id, VocabularyContext context, DateTimeOffset? at, bool fromEcho)
     {
         lock (_gate)
         {
@@ -327,7 +334,15 @@ public sealed class VocabularyStore
             var entry = _entries[index];
             if (entry.Contexts.Any(c => c.IsSameSentenceAs(checkedContext))) return VocabularyContextResult.Exists;
             if (entry.Contexts.Count >= VocabularyContext.MaxPerEntry) return VocabularyContextResult.Full;
-            _entries[index] = entry with { Contexts = [.. entry.Contexts, checkedContext with { AddedAt = (at ?? DateTimeOffset.UtcNow).ToUniversalTime() }] };
+            var now = (at ?? DateTimeOffset.UtcNow).ToUniversalTime();
+            var review = entry.Review;
+            if (fromEcho)
+                review = review with { Fsrs = FsrsScheduler.ReinforcePassiveEcho(review.Fsrs, review.LastReviewedAt, now) };
+            _entries[index] = entry with
+            {
+                Contexts = [.. entry.Contexts, checkedContext with { AddedAt = now }],
+                Review = review,
+            };
             if (!SaveLocked()) { _entries[index] = entry; return VocabularyContextResult.SaveFailed; }
         }
         Changed?.Invoke();
@@ -343,13 +358,15 @@ public sealed class VocabularyStore
             var index = _entries.FindIndex(e => e.Id == id);
             if (index < 0) return VocabularyReviewResult.Missing;
             var entry = _entries[index];
+            var now = at ?? DateTimeOffset.UtcNow;
             _entries[index] = entry with
             {
                 Review = new VocabularyReview
                 {
                     Right = (int)Math.Min(int.MaxValue, (long)entry.Review.Right + (correct ? 1 : 0)),
                     Wrong = (int)Math.Min(int.MaxValue, (long)entry.Review.Wrong + (correct ? 0 : 1)),
-                    LastAt = IsoTime(at ?? DateTimeOffset.UtcNow),
+                    LastAt = IsoTime(now),
+                    Fsrs = FsrsScheduler.Schedule(entry.Review.Fsrs, entry.Review.LastReviewedAt, correct, now),
                 },
             };
             if (!SaveLocked()) { _entries[index] = entry; return VocabularyReviewResult.SaveFailed; }

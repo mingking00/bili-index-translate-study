@@ -7,6 +7,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Popup;
 using BiliIndexTranslate.Core.Diagnostics;
@@ -49,6 +50,8 @@ public partial class VocabularyWindow : Window
     private readonly SpeechPlayer _speech;
     private readonly DiagnosticsLog? _log;
     private readonly ObservableCollection<VocabularyRow> _rows = [];
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMinutes(1) };
+    private DateTime _timelineDate;
     private bool _exporting;
     private bool _importing;
     private bool _refreshing;
@@ -84,9 +87,16 @@ public partial class VocabularyWindow : Window
             SetAsideNotice.Visibility = Visibility.Visible;
         }
         Refresh();
-        Loaded += (_, _) => _store.Changed += OnStoreChanged;
+        _clock.Tick += (_, _) => RefreshDates();
+        Activated += (_, _) => RefreshDates();
+        Loaded += (_, _) =>
+        {
+            _store.Changed += OnStoreChanged;
+            _clock.Start();
+        };
         Closed += (_, _) =>
         {
+            _clock.Stop();
             _store.Changed -= OnStoreChanged;
             _speech.Stop();
         };
@@ -110,6 +120,7 @@ public partial class VocabularyWindow : Window
     {
         var selected = EntryList.SelectedItems.OfType<VocabularyRow>().Select(r => r.Entry.Id).ToHashSet(StringComparer.Ordinal);
         var all = _store.Entries;
+        UpdateHealth(all, DateTimeOffset.Now);
         var search = VocabularyEntry.Filter(all, SearchBox.Text);
         var shown = VocabularyMasteryFilter.Filter(search, _mastery);
         MasteryAll.Content = Loc.T("Vocab_MasteryAll", search.Count);
@@ -134,6 +145,27 @@ public partial class VocabularyWindow : Window
         ReadOnlyNotice.Visibility = _store.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
         UpdateButtons();
         ShowDetails();
+    }
+
+    private void RefreshDates()
+    {
+        var now = DateTimeOffset.Now;
+        UpdateHealth(_store.Entries, now);
+        if (_detailEntry is not { } entry) return;
+        UpdateReviewLabel(entry, now);
+        if (_timelineDate != now.Date) ShowContexts(VocabularyDetails.For(entry), now);
+    }
+
+    private void UpdateHealth(IReadOnlyList<VocabularyEntry> entries, DateTimeOffset now)
+    {
+        MemoryHealthStrip.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var health = FsrsScheduler.Summarize(entries, now);
+        DueCountText.Text = Loc.T("Vocab_DueCount", health.DueCount);
+        DueCountText.SetResourceReference(TextBlock.ForegroundProperty, health.DueCount > 0 ? "Popup.Accent" : "Ui.TextSecondary");
+        LearningCountText.Text = Loc.T("Vocab_LearningCount", health.LearningCount);
+        StableCountText.Text = Loc.T("Vocab_StableCount", health.StableCount);
+        UnpracticedCountText.Text = Loc.T("Vocab_UnpracticedCount", health.UnpracticedCount);
+        ReviewDueButton.Visibility = health.DueCount > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateButtons()
@@ -190,24 +222,67 @@ public partial class VocabularyWindow : Window
         SetField(CollocationsRow, DetailCollocations, "Vocab_DetailCollocations", d.Collocations);
         SetField(ExampleRow, DetailExampleSource, "Vocab_DetailExample", d.ExampleSource);
         SetField(ExampleTargetRow, DetailExampleTarget, "Vocab_DetailExampleTranslation", d.ExampleTarget);
-        ShowContexts(d);
-        SetField(ReviewRow, DetailReview, "Vocab_DetailReview", d.HasReview ? Loc.T("Vocab_ReviewCount", d.ReviewRight, d.ReviewWrong) : string.Empty);
+        var now = DateTimeOffset.Now;
+        ShowContexts(d, now);
+        UpdateReviewLabel(entry, now);
         SetField(LanguagesRow, DetailLanguages, "Vocab_DetailLanguages", LanguagesText(d));
         SetField(AddedRow, DetailAdded, "Vocab_DetailAdded", entry.AddedAt.ToLocalTime().ToString("f", CultureInfo.CurrentCulture));
         DetailScroll.ScrollToTop();
     }
 
-    /// <summary>One line per saved sentence; the chosen word is bold and the clue phrases are highlighted (Runs, so the text is never parsed).</summary>
-    private void ShowContexts(VocabularyDetails d)
+    private void UpdateReviewLabel(VocabularyEntry entry, DateTimeOffset now)
     {
-        DetailContexts.Children.Clear();
-        ContextsRow.Visibility = d.Contexts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var line in d.Contexts)
+        var review = entry.Review;
+        var label = review.Right > 0 || review.Wrong > 0 ? Loc.T("Vocab_ReviewCount", review.Right, review.Wrong) : string.Empty;
+        if (review.Fsrs?.NextDueAt is { } due)
         {
-            var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+            var days = (due.ToLocalTime().Date - now.Date).Days;
+            var hint = due <= now ? Loc.T("Vocab_DueNow") : days switch
+            {
+                0 => Loc.T("Vocab_DueToday", due.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)),
+                1 => Loc.T("Vocab_DueTomorrow"),
+                _ => Loc.T("Vocab_DueInDays", days),
+            };
+            label = label.Length == 0 ? hint : label + " · " + hint;
+        }
+        SetField(ReviewRow, DetailReview, "Vocab_DetailReview", label);
+    }
+
+    private void ShowContexts(VocabularyDetails details, DateTimeOffset now)
+    {
+        _timelineDate = now.Date;
+        DetailContexts.Children.Clear();
+        ContextsRow.Visibility = details.Contexts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var line in details.Contexts.OrderByDescending(c => c.AddedAt))
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 5, 0, 2) };
+            var date = new TextBlock
+            {
+                Text = RelativeEncounterDate.Format(line.AddedAt, now, Loc.Instance.Language),
+                FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            date.SetResourceReference(TextBlock.ForegroundProperty, "Popup.TextSecondary");
+            var pill = new Border
+            {
+                Child = date, CornerRadius = new CornerRadius(10), Padding = new Thickness(6, 2, 6, 2),
+                Width = 86, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 10, 0),
+                ToolTip = line.AddedAt.ToLocalTime().ToString("f", CultureInfo.CurrentCulture),
+            };
+            pill.SetResourceReference(Border.BackgroundProperty, "Popup.SurfaceAlt");
+            row.Children.Add(pill);
+
+            var speak = new Button();
+            speak.SetResourceReference(StyleProperty, "SpeakContext");
+            DockPanel.SetDock(speak, Dock.Right);
+            AutomationProperties.SetName(speak, Loc.T("Vocab_SpeakContext") + " · " + line.Text);
+            speak.Click += (_, _) => Speak(line.Text, "context");
+            row.Children.Add(speak);
+
+            var block = new TextBlock { TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
             ReviewPresentation.RenderSentence(block, line, review: false);
             AutomationProperties.SetName(block, Loc.T("Vocab_DetailContexts") + ": " + line.Text);
-            DetailContexts.Children.Add(block);
+            row.Children.Add(block);
+            DetailContexts.Children.Add(row);
         }
     }
 
@@ -448,20 +523,26 @@ public partial class VocabularyWindow : Window
 
     private void OnReviewStart(object sender, RoutedEventArgs e) => StartReview();
 
-    private void StartReview()
+    private void OnReviewDue(object sender, RoutedEventArgs e) => StartReview(dueOnly: true);
+
+    private void StartReview() => StartReview(dueOnly: false);
+
+    private void StartReview(bool dueOnly)
     {
         StatusText.Text = string.Empty;
         var entries = _store.Entries;
+        var now = DateTimeOffset.UtcNow;
+        if (dueOnly) entries = entries.Where(entry => FsrsScheduler.IsDue(entry, now)).ToArray();
         if (entries.Count == 0)
         {
             StatusText.Text = Loc.T("Review_Empty");
             return;
         }
 
-        var round = ContextReviewPlanner.PlanRound(entries);
+        var round = ContextReviewPlanner.PlanFsrsRound(entries, now);
         if (round.Questions.Count == 0)
             round = ContextReviewPlanner.PlanLegacyFlipRound(entries);
-        else if (round.Questions.Count < ContextReviewPlanner.DefaultRoundSize)
+        else if (!dueOnly && round.Questions.Count < ContextReviewPlanner.DefaultRoundSize)
             StatusText.Text = Loc.T("Review_NeedMore", round.Questions.Count);
 
         if (round.Questions.Count == 0)

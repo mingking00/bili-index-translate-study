@@ -70,11 +70,11 @@ internal sealed class VocabularyCardActions
 
     public bool CanAddContext => !_store.IsReadOnly;
 
-    public string AddContextToSense(string entryId, VocabularyContext context)
-        => Message(_store.AddContext(entryId, context));
+    public string AddContextFromEcho(string entryId, VocabularyContext context)
+        => Message(_store.AddContextFromEcho(entryId, context));
 
     public string AddContextToSense(string entryId, ContextExplainResult explain)
-        => AddContextToSense(entryId, VocabularyEntry.ContextFromExplain(explain));
+        => Message(_store.AddContext(entryId, VocabularyEntry.ContextFromExplain(explain)));
 
     public string Message(VocabularyContextResult result) => result switch
     {

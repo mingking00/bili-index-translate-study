@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+
 namespace BiliIndexTranslate.Core.Vocabulary;
 
 /// <summary>
@@ -61,4 +64,16 @@ public sealed record VocabularyReview
 
     /// <summary>When the last answer was recorded: an ISO 8601 time in UTC, or empty when it was never reviewed.</summary>
     public string LastAt { get; init; } = string.Empty;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VocabularyFsrsState? Fsrs { get; init; }
+
+    internal DateTimeOffset? LastReviewedAt => DateTimeOffset.TryParse(LastAt, CultureInfo.InvariantCulture,
+        DateTimeStyles.AssumeUniversal, out var time) ? time : null;
+
+    // Preserve V2 answer-history equality. A passive scheduling change is not a new answer.
+    public bool Equals(VocabularyReview? other) => other is not null && Right == other.Right
+        && Wrong == other.Wrong && string.Equals(LastAt, other.LastAt, StringComparison.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(Right, Wrong, LastAt);
 }

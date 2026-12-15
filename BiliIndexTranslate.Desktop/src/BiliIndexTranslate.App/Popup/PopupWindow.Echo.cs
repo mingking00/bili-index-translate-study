@@ -92,6 +92,6 @@ public partial class PopupWindow
     private void OnEchoAddSentence(object sender, RoutedEventArgs e)
     {
         if (_echo is { Context: { } context } match && VocabularyActions is { } actions)
-            FlashCaption(actions.AddContextToSense(match.Senses[_senseIndex].Id, context));
+            FlashCaption(actions.AddContextFromEcho(match.Senses[_senseIndex].Id, context));
     }
 }

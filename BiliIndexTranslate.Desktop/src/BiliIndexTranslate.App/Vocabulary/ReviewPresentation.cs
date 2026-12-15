@@ -101,9 +101,15 @@ internal static class ReviewPresentation
     }
 
     internal static void RenderQuestion(ContextReviewQuestion q, bool revealed, TextBlock prompt,
-        TextBlock keys, TextBlock meaning, TextBlock evidence)
+        TextBlock keys, TextBlock meaning, TextBlock evidence, bool blindListen = false)
     {
-        RenderSentence(prompt, VocabularyContextLine.ForReview(q, revealed), review: true);
+        if (blindListen && !revealed)
+        {
+            prompt.Inlines.Clear();
+            Loc.Bind(keys, TextBlock.TextProperty, "Review_ListenKeys");
+            return;
+        }
+        RenderSentence(prompt, VocabularyContextLine.ForReview(q, revealed, restoreCloze: blindListen), review: true);
         Loc.Bind(keys, TextBlock.TextProperty, revealed ? "Review_RateKeys" : "Review_RevealKeys");
         if (!revealed) return;
 

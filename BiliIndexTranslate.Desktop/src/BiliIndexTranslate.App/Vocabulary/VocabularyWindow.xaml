@@ -22,6 +22,23 @@
       <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
     </Style>
 
+    <Style x:Key="HealthCount" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,18,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
+    </Style>
+    <Style x:Key="SpeakContext" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="FontFamily" Value="{StaticResource Icon.FontFamily}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Content" Value="&#xE767;" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="ToolTip" Value="{loc:Tr Vocab_SpeakContext}" />
+    </Style>
+
     <Style x:Key="MasteryPill" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
       <Setter Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
@@ -104,6 +121,19 @@
       <RadioButton x:Name="MasteryUnpracticed" Style="{StaticResource MasteryPill}" />
       <RadioButton x:Name="MasteryMastered" Style="{StaticResource MasteryPill}" />
     </WrapPanel>
+    <Border x:Name="MemoryHealthStrip" DockPanel.Dock="Top" Visibility="Collapsed" Padding="10,4" Margin="0,0,0,8"
+            Background="{DynamicResource Ui.Panel}" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" CornerRadius="6">
+      <DockPanel MinHeight="24">
+        <Button x:Name="ReviewDueButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource SecondaryButton}"
+                Padding="9,2" FontSize="12" Content="{loc:Tr Vocab_ReviewDue}" Click="OnReviewDue" />
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="DueCountText" Style="{StaticResource HealthCount}" />
+          <TextBlock x:Name="LearningCountText" Style="{StaticResource HealthCount}" />
+          <TextBlock x:Name="StableCountText" Style="{StaticResource HealthCount}" />
+          <TextBlock x:Name="UnpracticedCountText" Style="{StaticResource HealthCount}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
     <TextBlock x:Name="ReadOnlyNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Vocab_ReadOnlyNotice}" />
     <TextBlock x:Name="SetAsideNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
