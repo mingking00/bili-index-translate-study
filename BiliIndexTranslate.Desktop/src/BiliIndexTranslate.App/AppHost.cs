@@ -433,7 +433,7 @@ internal sealed class AppHost : IDisposable
         => _windows.OpenQuickTranslate(beforeMenu, TranslateQuickAsync,
             () => _tray.ShowNotice(Loc.T("Quick_Title"), Loc.T("Quick_ClipboardOnly")));
 
-    private Task<TranslationResult> TranslateQuickAsync(string text, TargetLanguage target, Action<string> onPartial, CancellationToken ct)
+    private Task<TranslationResult> TranslateQuickAsync(string text, TargetLanguage target, QuickTranslateTone tone, Action<string>? onPartial, CancellationToken ct)
     {
         // The palette detects its own direction even when reading has a fixed source language.
         var request = BuildRequest(text, _settings) with
@@ -441,6 +441,8 @@ internal sealed class AppHost : IDisposable
             SourceLanguage = "auto",
             TargetLanguageCode = target.Code,
             TargetLanguagePromptName = target.PromptName,
+            ToneInstruction = _settings.ApiFormat == ApiFormat.OpenAi
+                ? QuickTranslateTonePolicy.BuildSystemInstruction(tone, target) : null,
         };
         return _translator.TranslateAsync(request, ct, onPartial);
     }
@@ -647,7 +649,8 @@ internal sealed class AppHost : IDisposable
         if (previous.SnipHotkey != _settings.SnipHotkey || previous.SnipHotkeyEnabled != _settings.SnipHotkeyEnabled) ApplySnipHotkey();
         if (previous.QuickTranslateHotkey != _settings.QuickTranslateHotkey || previous.QuickTranslateHotkeyEnabled != _settings.QuickTranslateHotkeyEnabled)
             ApplyQuickTranslateHotkey();
-        if (previous.TargetLanguage != _settings.TargetLanguage) _windows.RefreshQuickTranslateTarget();
+        if (previous.TargetLanguage != _settings.TargetLanguage || previous.ApiFormat != _settings.ApiFormat)
+            _windows.RefreshQuickTranslateSettings();
         if (previous.UseUiaSelectionEvents != _settings.UseUiaSelectionEvents) _observer.SetSelectionEvents(_settings.UseUiaSelectionEvents);
         if (previous.DiagnosticsFileLogging != _settings.DiagnosticsFileLogging) ConfigureFileLogging(_settings.DiagnosticsFileLogging);
 

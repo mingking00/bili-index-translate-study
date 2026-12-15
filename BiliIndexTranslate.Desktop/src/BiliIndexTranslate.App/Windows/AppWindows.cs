@@ -125,13 +125,13 @@ internal sealed class AppWindows
         var foreground = PasteTarget.Capture();
         if (_quickTranslateWindow is null)
         {
-            _quickTranslateWindow = new QuickTranslateWindow(_settings().TargetLanguage, _speech, translate, onClipboardOnly);
+            _quickTranslateWindow = new QuickTranslateWindow(_settings().TargetLanguage, _settings().ApiFormat, _speech, translate, onClipboardOnly);
             _quickTranslateWindow.Closed += (_, _) => _quickTranslateWindow = null;
         }
         _quickTranslateWindow.Open(beforeMenu.Handle != IntPtr.Zero ? beforeMenu : foreground);
     }
 
-    public void RefreshQuickTranslateTarget() => _quickTranslateWindow?.SetDefaultTarget(_settings().TargetLanguage);
+    public void RefreshQuickTranslateSettings() => _quickTranslateWindow?.ApplySettings(_settings().TargetLanguage, _settings().ApiFormat);
 
     public void ShowUpdateDownloaded(string version) => _settingsWindow?.ShowUpdateDownloaded(version);
 

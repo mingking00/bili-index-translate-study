@@ -105,7 +105,7 @@
 
         <!-- Translation -->
         <ScrollViewer x:Name="BodyScroll" Grid.Row="1" Style="{StaticResource ThinScrollViewer}" Visibility="Collapsed">
-          <TextBlock x:Name="TranslationText"
+          <TextBlock x:Name="TranslationText" Focusable="False"
                      Foreground="{DynamicResource Popup.Text}"
                      TextWrapping="Wrap"
                      LineStackingStrategy="BlockLineHeight"
@@ -116,7 +116,7 @@
         <!-- Original (expandable) -->
         <StackPanel x:Name="OriginalPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,8,0,0">
           <Rectangle Height="1" Fill="{DynamicResource Popup.Divider}" Margin="0,0,0,7" />
-          <TextBlock x:Name="OriginalText"
+          <TextBlock x:Name="OriginalText" Focusable="False" MouseLeftButtonDown="OnOriginalWordDown"
                      Foreground="{DynamicResource Popup.TextSecondary}"
                      TextWrapping="Wrap"
                      LineStackingStrategy="BlockLineHeight"
@@ -312,5 +312,7 @@
         </Border>
       </Grid>
     </Border>
+    <Rectangle Height="1" VerticalAlignment="Top" Margin="9,1,9,0" IsHitTestVisible="False"
+               Fill="{DynamicResource Popup.TopHighlight}" />
   </Grid>
 </Window>

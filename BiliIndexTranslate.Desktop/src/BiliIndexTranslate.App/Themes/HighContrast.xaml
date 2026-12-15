@@ -9,6 +9,7 @@
   -->
   <SolidColorBrush x:Key="Popup.Surface" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="Popup.SurfaceAlt" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="Popup.TopHighlight" Color="Transparent" />
   <SolidColorBrush x:Key="Popup.Border" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="Popup.Divider" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="Popup.Text" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />

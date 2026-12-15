@@ -2,83 +2,154 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
+        xmlns:translation="clr-namespace:BiliIndexTranslate.Core.Translation;assembly=BiliIndexTranslate.Core"
         Title="{loc:Tr Quick_Title}" AutomationProperties.Name="{loc:Tr Quick_Title}"
         Width="580" MinWidth="460" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" SizeToContent="Height" MaxHeight="540" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen" PreviewKeyDown="OnPaletteKeyDown"
         FontFamily="{DynamicResource Ui.FontFamily}" FontSize="13" Foreground="{DynamicResource Popup.Text}"
         TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
-  <Border Margin="14" Padding="18,14" CornerRadius="12" Background="{DynamicResource Popup.Surface}"
+  <Window.Resources>
+    <Style x:Key="QuickPill" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="Pill" Padding="{TemplateBinding Padding}" CornerRadius="14" Background="Transparent"
+                    BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Popup.PinnedBorder}" />
+                <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Popup.Hover}" />
+                <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow" />
+                <Setter Property="Foreground" Value="{DynamicResource Popup.TextFaint}" />
+                <Setter TargetName="Pill" Property="Background" Value="Transparent" />
+                <Setter TargetName="Pill" Property="BorderBrush" Value="Transparent" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+  </Window.Resources>
+
+  <Border x:Name="Root" Margin="14" CornerRadius="12" Background="{DynamicResource Popup.Surface}"
           BorderBrush="{DynamicResource Popup.Border}" BorderThickness="1">
     <Border.Effect>
       <DropShadowEffect BlurRadius="16" ShadowDepth="2" Direction="270"
                         Opacity="{DynamicResource Popup.ShadowOpacity}" Color="{DynamicResource Popup.ShadowColor}" />
     </Border.Effect>
-    <DockPanel>
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Background="{DynamicResource Popup.Surface}"
-                 MouseLeftButtonDown="OnHeaderMouseDown">
-        <Button DockPanel.Dock="Right" Style="{DynamicResource IconButton}" Content="&#xE711;" Margin="10,0,0,0"
-                ToolTip="{loc:Tr Popup_Close}" AutomationProperties.Name="{loc:Tr Common_Close}" Click="OnCloseClick" />
-        <Button x:Name="DirectionButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}"
-                Padding="10,4" Background="{DynamicResource Popup.AccentSoft}" BorderBrush="{DynamicResource Popup.PinnedBorder}"
-                ToolTip="{loc:Tr Quick_Cycle}" AutomationProperties.HelpText="{loc:Tr Quick_Cycle}" Click="OnCycle">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock x:Name="DirectionMode" FontSize="12" VerticalAlignment="Center" />
-            <TextBlock Text=" → " Margin="3,0" />
-            <TextBlock x:Name="TargetText" FontWeight="SemiBold" />
-          </StackPanel>
-        </Button>
-        <TextBlock Text="&#xE8C1;" FontFamily="{DynamicResource Icon.FontFamily}" FontSize="18" Margin="0,0,9,0"
-                   VerticalAlignment="Center" Foreground="{DynamicResource Popup.Accent}" />
-        <TextBlock Text="{loc:Tr Quick_Title}" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
-      </DockPanel>
-
-      <Grid DockPanel.Dock="Top">
-        <TextBox x:Name="InputBox" Style="{DynamicResource UiTextBox}" FontSize="18" Padding="12,10,40,10"
-                 TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" MaxHeight="106" MinHeight="50"
-                 AutomationProperties.Name="{loc:Tr Quick_Placeholder}" />
-        <TextBlock x:Name="Placeholder" Text="{loc:Tr Quick_Placeholder}" IsHitTestVisible="False" FontSize="16"
-                   Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Popup.TextSecondary}" />
-        <Button x:Name="ClearButton" Style="{DynamicResource IconButton}" Content="&#xE894;" HorizontalAlignment="Right"
-                Margin="0,0,10,0" ToolTip="{loc:Tr Quick_Clear}" AutomationProperties.Name="{loc:Tr Quick_Clear}"
-                Visibility="Collapsed" Click="OnClear" />
-      </Grid>
-
-      <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
-        <DockPanel>
-          <Button x:Name="PasteButton" DockPanel.Dock="Right" Style="{DynamicResource PrimaryButton}" IsEnabled="False"
-                  Content="{loc:Tr Quick_CopyPaste}" ToolTip="Ctrl+Enter" Click="OnCopyPaste" />
-          <Button x:Name="CopyButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Margin="0,0,8,0"
-                  Content="{loc:Tr Quick_Copy}" IsEnabled="False" Click="OnCopy" />
-          <Button x:Name="SpeakButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Margin="0,0,8,0"
-                  Content="{loc:Tr Quick_Speak}" ToolTip="{loc:Tr Quick_SpeakTip}" IsEnabled="False" Click="OnSpeak" />
-          <Button x:Name="AutoButton" HorizontalAlignment="Left" Style="{DynamicResource SecondaryButton}"
-                  Content="{loc:Tr Quick_Reset}" Visibility="Collapsed" Click="OnReset" />
+    <Grid>
+      <Rectangle Height="1" VerticalAlignment="Top" Margin="12,0" IsHitTestVisible="False"
+                 Fill="{DynamicResource Popup.TopHighlight}" />
+      <DockPanel Margin="18,14">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Background="{DynamicResource Popup.Surface}"
+                   MouseLeftButtonDown="OnHeaderMouseDown">
+          <Button DockPanel.Dock="Right" Style="{DynamicResource IconButton}" Content="&#xE711;" Margin="10,0,0,0"
+                  ToolTip="{loc:Tr Popup_Close}" AutomationProperties.Name="{loc:Tr Common_Close}" Click="OnCloseClick" />
+          <Button x:Name="DirectionButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}"
+                  Padding="10,4" Background="{DynamicResource Popup.AccentSoft}" BorderBrush="{DynamicResource Popup.PinnedBorder}"
+                  ToolTip="{loc:Tr Quick_Cycle}" AutomationProperties.HelpText="{loc:Tr Quick_Cycle}" Click="OnCycle">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="DirectionMode" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Text=" → " Margin="3,0" />
+              <TextBlock x:Name="TargetText" FontWeight="SemiBold" />
+            </StackPanel>
+          </Button>
+          <TextBlock Text="&#xE8C1;" FontFamily="{DynamicResource Icon.FontFamily}" FontSize="18" Margin="0,0,9,0"
+                     VerticalAlignment="Center" Foreground="{DynamicResource Popup.Accent}" />
+          <TextBlock Text="{loc:Tr Quick_Title}" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
         </DockPanel>
-        <Grid Margin="0,10,0,0">
-          <TextBlock x:Name="KeyHint" Text="{loc:Tr Quick_Keys}" FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}" />
-          <TextBlock x:Name="Notice" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                     Foreground="{DynamicResource Popup.TextSecondary}" />
-        </Grid>
-      </StackPanel>
 
-      <Border x:Name="OutputCard" Visibility="Collapsed" Margin="0,12,0,0" Padding="14,10" CornerRadius="5"
-              Background="{DynamicResource Popup.SurfaceAlt}" BorderThickness="2.5,0,0,0" BorderBrush="{DynamicResource Popup.Accent}">
-        <ScrollViewer x:Name="OutputScroll" Style="{DynamicResource ThinScrollViewer}" MaxHeight="220">
-          <StackPanel>
-            <TextBlock x:Name="OutputText" TextWrapping="Wrap" FontFamily="{DynamicResource Popup.FontFamily}" FontSize="17"
-                       LineHeight="27" AutomationProperties.Name="{loc:Tr Popup_TranslationAria}" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock x:Name="LoadingDots" Text="· · ·" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Popup.Accent}"
-                       AutomationProperties.Name="{loc:Tr Popup_Translating}" />
-            <DockPanel x:Name="ErrorPanel" Visibility="Collapsed">
-              <Button DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Content="{loc:Tr Common_Retry}"
-                      VerticalAlignment="Center" Margin="12,0,0,0" Click="OnRetry" />
-              <TextBlock x:Name="ErrorTextBlock" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Popup.Error}"
-                         AutomationProperties.LiveSetting="Assertive" />
-            </DockPanel>
+        <Grid DockPanel.Dock="Top">
+          <TextBox x:Name="InputBox" Style="{DynamicResource UiTextBox}" FontSize="18" Padding="12,10,40,10"
+                   TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" MaxHeight="106" MinHeight="50"
+                   AutomationProperties.Name="{loc:Tr Quick_Placeholder}" />
+          <TextBlock x:Name="Placeholder" Text="{loc:Tr Quick_Placeholder}" IsHitTestVisible="False" FontSize="16"
+                     Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Popup.TextSecondary}" />
+          <Button x:Name="ClearButton" Style="{DynamicResource IconButton}" Content="&#xE894;" HorizontalAlignment="Right"
+                  Margin="0,0,10,0" ToolTip="{loc:Tr Quick_Clear}" AutomationProperties.Name="{loc:Tr Quick_Clear}"
+                  Visibility="Collapsed" Click="OnClear" />
+        </Grid>
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,9,0,0">
+          <ToggleButton x:Name="BackTranslateButton" DockPanel.Dock="Right" Style="{StaticResource QuickPill}"
+                        Content="{loc:Tr Quick_BackTranslate}" BorderBrush="{DynamicResource Popup.Border}"
+                        ToolTip="Ctrl+B" AutomationProperties.AcceleratorKey="Ctrl+B"
+                        Checked="OnVerificationChanged" Unchecked="OnVerificationChanged" />
+          <StackPanel x:Name="ToneBar" Orientation="Horizontal" HorizontalAlignment="Left" Background="Transparent"
+                      ToolTip="{loc:Tr Quick_ToneUnavailable}" ToolTipService.ShowOnDisabled="True">
+            <RadioButton x:Name="DefaultTone" Style="{StaticResource QuickPill}" Content="{loc:Tr Quick_ToneDefault}"
+                         IsChecked="True" Tag="{x:Static translation:QuickTranslateTone.Default}" Click="OnToneClick" />
+            <RadioButton Style="{StaticResource QuickPill}" Content="{loc:Tr Quick_ToneNatural}"
+                         Tag="{x:Static translation:QuickTranslateTone.Natural}" Click="OnToneClick" />
+            <RadioButton Style="{StaticResource QuickPill}" Content="{loc:Tr Quick_ToneAcademic}"
+                         Tag="{x:Static translation:QuickTranslateTone.Academic}" Click="OnToneClick" />
+            <RadioButton Style="{StaticResource QuickPill}" Content="{loc:Tr Quick_ToneConcise}"
+                         Tag="{x:Static translation:QuickTranslateTone.Concise}" Click="OnToneClick" />
           </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </DockPanel>
+        </DockPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+          <DockPanel>
+            <Button x:Name="PasteButton" DockPanel.Dock="Right" Style="{DynamicResource PrimaryButton}" IsEnabled="False"
+                    Content="{loc:Tr Quick_CopyPaste}" ToolTip="Ctrl+Enter" Click="OnCopyPaste" />
+            <Button x:Name="CopyButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Margin="0,0,8,0"
+                    Content="{loc:Tr Quick_Copy}" IsEnabled="False" Click="OnCopy" />
+            <Button x:Name="SpeakButton" DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Margin="0,0,8,0"
+                    Content="{loc:Tr Quick_Speak}" ToolTip="{loc:Tr Quick_SpeakTip}" IsEnabled="False" Click="OnSpeak" />
+            <Button x:Name="AutoButton" HorizontalAlignment="Left" Style="{DynamicResource SecondaryButton}"
+                    Content="{loc:Tr Quick_Reset}" Visibility="Collapsed" Click="OnReset" />
+          </DockPanel>
+          <Grid Margin="0,10,0,0">
+            <TextBlock x:Name="KeyHint" Text="{loc:Tr Quick_Keys}" FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}" />
+            <TextBlock x:Name="Notice" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                       Foreground="{DynamicResource Popup.TextSecondary}" />
+          </Grid>
+        </StackPanel>
+
+        <Border x:Name="OutputCard" Visibility="Collapsed" Margin="0,12,0,0" Padding="14,10" CornerRadius="5"
+                Background="{DynamicResource Popup.SurfaceAlt}" BorderThickness="2.5,0,0,0" BorderBrush="{DynamicResource Popup.Accent}">
+          <ScrollViewer x:Name="OutputScroll" Style="{DynamicResource ThinScrollViewer}" MaxHeight="220">
+            <StackPanel>
+              <TextBlock x:Name="OutputText" TextWrapping="Wrap" FontFamily="{DynamicResource Popup.FontFamily}" FontSize="17"
+                         LineHeight="27" AutomationProperties.Name="{loc:Tr Popup_TranslationAria}" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="LoadingDots" Text="· · ·" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Popup.Accent}"
+                         AutomationProperties.Name="{loc:Tr Popup_Translating}" />
+              <Border x:Name="VerificationStrip" Visibility="Collapsed" BorderThickness="0,1,0,0"
+                      BorderBrush="{DynamicResource Popup.Border}" Margin="0,9,0,0" Padding="0,7,0,0"
+                      TextElement.Foreground="{DynamicResource Popup.TextSecondary}" TextElement.FontSize="12">
+                <DockPanel>
+                  <TextBlock Text="{loc:Tr Quick_BackTranslateLabel}" FontWeight="SemiBold" Margin="0,0,10,0" LineHeight="19" />
+                  <TextBlock x:Name="VerificationText" TextWrapping="Wrap" LineHeight="19" AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+              </Border>
+              <DockPanel x:Name="ErrorPanel" Visibility="Collapsed">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource SecondaryButton}" Content="{loc:Tr Common_Retry}"
+                        VerticalAlignment="Center" Margin="12,0,0,0" Click="OnRetry" />
+                <TextBlock x:Name="ErrorTextBlock" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Popup.Error}"
+                           AutomationProperties.LiveSetting="Assertive" />
+              </DockPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
+    </Grid>
   </Border>
 </Window>

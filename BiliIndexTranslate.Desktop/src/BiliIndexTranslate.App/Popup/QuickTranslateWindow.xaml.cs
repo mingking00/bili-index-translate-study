@@ -14,7 +14,7 @@ using BiliIndexTranslate.Core.Translation;
 namespace BiliIndexTranslate.App.Popup;
 
 internal delegate Task<TranslationResult> QuickTranslateAsync(
-    string text, TargetLanguage target, Action<string> onPartial, CancellationToken ct);
+    string text, TargetLanguage target, QuickTranslateTone tone, Action<string>? onPartial, CancellationToken ct);
 
 public partial class QuickTranslateWindow : Window
 {
@@ -26,15 +26,18 @@ public partial class QuickTranslateWindow : Window
     private string? _manualTargetCode;
     private TargetLanguage _target;
     private CancellationTokenSource? _pending;
+    private CancellationTokenSource? _verification;
+    private QuickTranslateTone _tone;
     private bool _speaking;
 
-    internal QuickTranslateWindow(string defaultTargetCode, SpeechPlayer speech, QuickTranslateAsync translate, Action onClipboardOnly)
+    internal QuickTranslateWindow(string defaultTargetCode, ApiFormat format, SpeechPlayer speech, QuickTranslateAsync translate, Action onClipboardOnly)
     {
         InitializeComponent();
         _speech = speech;
         _translate = translate;
         _onClipboardOnly = onClipboardOnly;
         _defaultTargetCode = defaultTargetCode;
+        ConfigureToneBar(format);
         _target = ResolveTarget();
         InputBox.TextChanged += (_, _) => _ = TranslateAsync(debounce: true);
         Loaded += (_, _) => InputBox.Focus();
@@ -45,16 +48,38 @@ public partial class QuickTranslateWindow : Window
     {
         // Repeating the shortcut inside the palette should retain the original destination.
         if (!IsActive) _previousForeground = previousForeground;
-        if (!IsVisible) Show();
+        if (!IsVisible)
+        {
+            CardEntrance.Play(this, Root);
+            Show();
+        }
         Activate();
         InputBox.Focus();
     }
 
-    internal void SetDefaultTarget(string code)
+    internal void ApplySettings(string code, ApiFormat format)
     {
-        if (_defaultTargetCode == code) return;
         _defaultTargetCode = code;
-        if (_manualTargetCode is null) _ = TranslateAsync();
+        ConfigureToneBar(format);
+        _ = TranslateAsync();
+    }
+
+    private void ConfigureToneBar(ApiFormat format)
+    {
+        ToneBar.IsEnabled = format == ApiFormat.OpenAi;
+        ToolTipService.SetIsEnabled(ToneBar, !ToneBar.IsEnabled);
+        if (ToneBar.IsEnabled) return;
+        DefaultTone.IsChecked = true;
+        _tone = QuickTranslateTone.Default;
+    }
+
+    private void OnToneClick(object sender, RoutedEventArgs e)
+    {
+        InputBox.Focus();
+        var tone = (QuickTranslateTone)((RadioButton)sender).Tag;
+        if (tone == _tone) return;
+        _tone = tone;
+        _ = TranslateAsync();
     }
 
     private TargetLanguage ResolveTarget()
@@ -69,6 +94,7 @@ public partial class QuickTranslateWindow : Window
 
     private void CancelCurrent()
     {
+        CancelVerification();
         var pending = _pending;
         _pending = null;
         pending?.Cancel();
@@ -100,12 +126,12 @@ public partial class QuickTranslateWindow : Window
         {
             if (debounce) await Task.Delay(350, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            var result = await _translate(text, _target, relay.Offer, request.Token);
+            var result = await _translate(text, _target, _tone, relay.Offer, request.Token);
             if (_pending != request) return;
             ShowOutput(result.Translation);
             if (result.UnconfirmedEnd) ShowNotice(Loc.T("Popup_Unconfirmed"));
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
         catch (TranslationException ex)
         {
             if (_pending != request) return;
@@ -113,10 +139,12 @@ public partial class QuickTranslateWindow : Window
             var message = ErrorText.Message(ex.Error, language);
             if (ErrorText.Hint(ex.Error, language) is { } hint) message += " " + hint;
             ShowError(message);
+            return;
         }
         catch (Exception ex)
         {
             if (_pending == request) ShowError(Loc.T("App_UnexpectedError", ex.GetType().Name));
+            return;
         }
         finally
         {
@@ -126,6 +154,50 @@ public partial class QuickTranslateWindow : Window
                 _pending = null;
                 LoadingDots.Visibility = Visibility.Collapsed;
             }
+        }
+        _ = VerifyAsync();
+    }
+
+    private void OnVerificationChanged(object sender, RoutedEventArgs e)
+    {
+        InputBox.Focus();
+        if (BackTranslateButton.IsChecked == true) _ = VerifyAsync();
+        else CancelVerification();
+    }
+
+    private void CancelVerification()
+    {
+        var request = _verification;
+        _verification = null;
+        request?.Cancel();
+        VerificationStrip.Visibility = Visibility.Collapsed;
+        VerificationText.Text = string.Empty;
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (BackTranslateButton.IsChecked != true || _pending is not null || _verification is not null ||
+            ErrorPanel.Visibility == Visibility.Visible || string.IsNullOrWhiteSpace(OutputText.Text)) return;
+
+        var target = QuickTranslateTonePolicy.BuildBackTranslationTarget(InputBox.Text, _target, _defaultTargetCode);
+        using var request = new CancellationTokenSource();
+        _verification = request;
+        VerificationText.Text = Loc.T("Popup_Translating");
+        VerificationStrip.Visibility = Visibility.Visible;
+        try
+        {
+            // Verify the finished text in a neutral register, without streaming into the main result.
+            var result = await _translate(OutputText.Text, target, QuickTranslateTone.Default, null, request.Token);
+            if (_verification == request) VerificationText.Text = result.Translation;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (_verification == request) VerificationText.Text = Loc.T("Quick_BackTranslateFailed");
+        }
+        finally
+        {
+            if (_verification == request) _verification = null;
         }
     }
 
@@ -162,6 +234,10 @@ public partial class QuickTranslateWindow : Window
             case Key.Tab when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
                 CycleTarget();
+                break;
+            case Key.B when Keyboard.Modifiers == ModifierKeys.Control:
+                e.Handled = true;
+                if (!e.IsRepeat) BackTranslateButton.IsChecked = BackTranslateButton.IsChecked != true;
                 break;
             case Key.Enter when Keyboard.Modifiers == ModifierKeys.Control:
                 e.Handled = true;
@@ -221,10 +297,24 @@ public partial class QuickTranslateWindow : Window
 
     private async void CopyAndPaste()
     {
+        if (!PasteButton.IsEnabled) return;
+        var previous = ClipboardFallback.ReadText();
+        var translation = OutputText.Text;
         if (!CopyTranslation()) return;
         var sequence = NativeMethods.GetClipboardSequenceNumber();
         Close();
-        if (!await ClipboardFallback.TryPasteAsync(_previousForeground, sequence)) _onClipboardOnly();
+        if (!await ClipboardFallback.TryPasteAsync(_previousForeground, sequence))
+        {
+            _onClipboardOnly();
+            return;
+        }
+
+        if (previous is null || previous == translation) return;
+        await Task.Delay(220);
+        // A newer copy wins, even if its text happens to be identical.
+        if (NativeMethods.GetClipboardSequenceNumber() == sequence && ClipboardFallback.ReadText() == translation &&
+            NativeMethods.GetClipboardSequenceNumber() == sequence)
+            ClipboardFallback.TryRestoreText(previous);
     }
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)

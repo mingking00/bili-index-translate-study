@@ -658,7 +658,8 @@ internal sealed class PopupPresenter : IDisposable
             var monitorAfter = _monitors.FromRect(rect);
             if (Math.Abs(monitorAfter.Scale - monitor.Scale) > 0.01) ApplySizeLimits(_window, monitorAfter);
 
-            if (animate || _window.Opacity < 1) _window.FadeIn();
+            // Streaming can resize the card during its entrance. Don't restart a running settle.
+            if (animate || (double)_window.GetAnimationBaseValue(UIElement.OpacityProperty) < 1) _window.FadeIn();
             if (_studyVisible && ReferenceEquals(_studyOwner, _window) && _studyWindow is { HasBeenDragged: false })
                 PlaceStudy(animate: false);
             PublishRects();
@@ -677,28 +678,35 @@ internal sealed class PopupPresenter : IDisposable
 
     private void ToggleDeepRead(PopupWindow owner)
     {
-        if (_contextExplainProvider is null || !(_isDeepReadAvailable?.Invoke() ?? true))
-        {
-            owner.ShowNotice(Loc.T("DeepRead_Unsupported"));
-            return;
-        }
         if (_deepRead.IsOpen && ReferenceEquals(_deepReadOwner, owner))
         {
             CloseDeepRead(owner);
             return;
         }
-        if (string.IsNullOrWhiteSpace(owner.CurrentSource)) return;
-        if (_deepReadOwner is not null && !ReferenceEquals(_deepReadOwner, owner))
+        if (EnsureDeepReadOpen(owner)) owner.RenderDeepRead(_deepRead);
+    }
+
+    private bool EnsureDeepReadOpen(PopupWindow owner)
+    {
+        if (_contextExplainProvider is null || !(_isDeepReadAvailable?.Invoke() ?? true))
+        {
+            owner.ShowNotice(Loc.T("DeepRead_Unsupported"));
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(owner.CurrentSource)) return false;
+        if (_deepRead.IsOpen && ReferenceEquals(_deepReadOwner, owner) && _deepRead.Paragraph == owner.CurrentSource)
+            return true;
+        if (_deepReadOwner is not null)
             CloseDeepRead(_deepReadOwner);
 
         _deepReadOwner = owner;
         _deepRead.Open(++_deepReadSelectionSeq, owner.CurrentSource);
-        owner.RenderDeepRead(_deepRead);
+        return true;
     }
 
     private void PickDeepReadToken(PopupWindow owner, int tokenIndex, bool extendRange)
     {
-        if (!ReferenceEquals(_deepReadOwner, owner) || !_deepRead.IsOpen) return;
+        if (!EnsureDeepReadOpen(owner)) return;
         _deepRead.SelectToken(tokenIndex, extendRange);
         owner.RenderDeepRead(_deepRead);
     }

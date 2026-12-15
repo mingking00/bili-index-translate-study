@@ -53,7 +53,6 @@ public partial class PopupWindow : Window, IPopupSurface
     private bool _dragging;
     private Point _dragStart;
     private PxPoint _dragOrigin;
-    private readonly bool _animations = SystemParameters.ClientAreaAnimation && RenderCapability.Tier > 0;
 
     public PopupWindow()
     {
@@ -170,10 +169,8 @@ public partial class PopupWindow : Window, IPopupSurface
         ClearEcho();
         if (!partial && hasSource) RefreshEcho();
         _layout = ReadingLayoutClassifier.Classify(hasSource ? snapshot.Text : translation, translation);
-        TranslationText.Text = translation;
         // The element's UIA Name is the translation itself (what a screen reader reads); the label "Translation" is its HelpText (XAML).
         AutomationProperties.SetName(TranslationText, translation);
-        OriginalText.Text = hasSource ? snapshot.Text.Trim() : string.Empty;
         LoadingPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Visible;
@@ -200,6 +197,7 @@ public partial class PopupWindow : Window, IPopupSurface
         OriginalPanel.Visibility = (_showOriginal || snapshot.Origin == SelectionOrigin.ScreenSnip) && hasSource
             ? Visibility.Visible
             : Visibility.Collapsed;
+        RenderReadingText(translation);
         ApplyTypography();
         // Screen readers hear only the finished translation, never each streamed partial.
         if (!partial) RaiseLiveRegionChanged(TranslationText);
@@ -281,7 +279,10 @@ public partial class PopupWindow : Window, IPopupSurface
         Loc.Bind(OriginalButton, FrameworkElement.ToolTipProperty, show ? "Popup_HideOriginal" : "Popup_ShowOriginal");
         OriginalButton.Foreground = show ? (Brush)FindResource("Popup.Accent") : (Brush)FindResource("Popup.TextSecondary");
         if (BodyScroll.Visibility == Visibility.Visible)
-            OriginalPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        {
+            OriginalPanel.Visibility = show && CurrentSource is not null ? Visibility.Visible : Visibility.Collapsed;
+            if (CurrentTranslation is not null) RenderReadingText(CurrentTranslation);
+        }
     }
 
     public void SetStudyOpen(bool open)
@@ -396,19 +397,16 @@ public partial class PopupWindow : Window, IPopupSurface
     private void SetControlsVisible(bool visible)
     {
         var target = visible ? 1.0 : 0.0;
-        if (_animations)
+        if (CardEntrance.Enabled)
             Controls.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(120)) { EasingFunction = new QuadraticEase() });
         else
+        {
+            Controls.BeginAnimation(OpacityProperty, null);
             Controls.Opacity = target;
+        }
     }
 
-    public void FadeIn()
-    {
-        if (_animations)
-            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-        else
-            Opacity = 1;
-    }
+    public void FadeIn() => CardEntrance.Play(this, Root);
 
     public void ResetOpacity()
     {
@@ -418,7 +416,7 @@ public partial class PopupWindow : Window, IPopupSurface
 
     private void StartLoadingPulse()
     {
-        if (!_animations) { LoadingDots.Opacity = 0.7; return; }
+        if (!CardEntrance.Enabled) { LoadingDots.Opacity = 0.7; return; }
         var pulse = new DoubleAnimation(0.35, 0.9, TimeSpan.FromMilliseconds(700)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
         LoadingDots.BeginAnimation(OpacityProperty, pulse);
     }

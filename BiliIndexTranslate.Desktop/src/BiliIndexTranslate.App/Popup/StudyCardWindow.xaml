@@ -314,5 +314,7 @@
         </Border>
       </Grid>
     </Border>
+    <Rectangle Height="1" VerticalAlignment="Top" Margin="11,1,11,0" IsHitTestVisible="False"
+               Fill="{DynamicResource Popup.TopHighlight}" />
   </Grid>
 </Window>

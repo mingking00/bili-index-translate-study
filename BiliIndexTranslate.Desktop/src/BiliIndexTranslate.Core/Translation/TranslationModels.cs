@@ -62,7 +62,8 @@ public sealed record TranslationRequest(
     string ApiKey,
     string GlossaryText = "",
     ApiFormat Format = ApiFormat.OpenAi,
-    CustomApiTemplate? Custom = null);
+    CustomApiTemplate? Custom = null,
+    string? ToneInstruction = null);
 
 public sealed record TranslationResult(string Translation, RequestRoute Route, double ElapsedMs, string Model, int GlossaryHitCount = 0)
 {

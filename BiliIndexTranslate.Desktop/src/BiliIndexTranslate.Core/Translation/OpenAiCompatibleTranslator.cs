@@ -71,7 +71,8 @@ public sealed class OpenAiCompatibleTranslator
                 request.SourceLanguage,
                 stream: canStream,
                 baseUrl: request.BaseUrl,
-                glossaryText: request.GlossaryText),
+                glossaryText: request.GlossaryText,
+                toneInstruction: request.ToneInstruction),
             _ => string.Empty,
         };
         // A key that was substituted into the URL is not repeated as a Bearer header.

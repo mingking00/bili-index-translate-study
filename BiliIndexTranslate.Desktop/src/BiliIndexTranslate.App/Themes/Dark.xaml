@@ -3,6 +3,7 @@
   <!-- Warm dark palette mirroring Light.xaml. -->
   <SolidColorBrush x:Key="Popup.Surface" Color="#262321" />
   <SolidColorBrush x:Key="Popup.SurfaceAlt" Color="#2E2A27" />
+  <SolidColorBrush x:Key="Popup.TopHighlight" Color="#22FFF5EB" />
   <SolidColorBrush x:Key="Popup.Border" Color="#3D3833" />
   <SolidColorBrush x:Key="Popup.Divider" Color="#36322E" />
   <SolidColorBrush x:Key="Popup.Text" Color="#EAE5DE" />
