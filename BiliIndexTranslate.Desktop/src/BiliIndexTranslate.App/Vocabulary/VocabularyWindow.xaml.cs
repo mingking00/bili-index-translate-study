@@ -6,7 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
+using System.Windows.Controls.Primitives;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Popup;
 using BiliIndexTranslate.Core.Diagnostics;
@@ -188,15 +188,29 @@ public partial class VocabularyWindow : Window
         foreach (var line in d.Contexts)
         {
             var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
-            foreach (var segment in line.Segments)
-            {
-                var run = new Run(segment.Text);
-                if (segment.Bold) run.FontWeight = FontWeights.Bold;
-                if (segment.Highlight) run.Background = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xC8, 0x3D));
-                block.Inlines.Add(run);
-            }
+            RenderSentence(block, line, review: false);
             AutomationProperties.SetName(block, Loc.T("Vocab_DetailContexts") + ": " + line.Text);
             DetailContexts.Children.Add(block);
+        }
+    }
+
+    private static void RenderSentence(TextBlock block, VocabularyContextLine line, bool review)
+    {
+        block.Inlines.Clear();
+        foreach (var segment in line.Segments)
+        {
+            var run = new Run(segment.Text);
+            if (segment.Bold)
+            {
+                run.FontWeight = FontWeights.Bold;
+                if (review && !segment.Highlight)
+                {
+                    run.SetResourceReference(TextElement.BackgroundProperty, "Popup.AccentSoft");
+                    run.SetResourceReference(TextElement.ForegroundProperty, "Popup.Accent");
+                }
+            }
+            if (segment.Highlight) run.SetResourceReference(FrameworkContentElement.StyleProperty, "ClueRun");
+            block.Inlines.Add(run);
         }
     }
 
@@ -435,8 +449,11 @@ public partial class VocabularyWindow : Window
 
     // ---- R3 offline 3-sentence review ---------------------------------------------------------
 
-    private void OnReviewStart(object sender, RoutedEventArgs e)
+    private void OnReviewStart(object sender, RoutedEventArgs e) => StartReview();
+
+    private void StartReview()
     {
+        StatusText.Text = string.Empty;
         var entries = _store.Entries;
         if (entries.Count == 0)
         {
@@ -461,19 +478,62 @@ public partial class VocabularyWindow : Window
             isReadOnly: _store.IsReadOnly,
             recordReview: (id, remembered) => _store.RecordReview(id, remembered),
             reloadBeforeRetry: Refresh);
-        RenderReview();
+        ShowReviewStep();
     }
 
-    private void OnReviewReveal(object sender, RoutedEventArgs e)
-    {
-        if (_reviewSession is null) return;
-        _reviewSession.Reveal();
-        RenderReview();
-    }
-
+    private void OnReviewReveal(object sender, RoutedEventArgs e) => RevealReview();
     private void OnReviewRemember(object sender, RoutedEventArgs e) => RateReview(remembered: true);
-
     private void OnReviewAgain(object sender, RoutedEventArgs e) => RateReview(remembered: false);
+    private void OnReviewSkip(object sender, RoutedEventArgs e) => SkipReview();
+    private void OnReviewClose(object sender, RoutedEventArgs e) => CloseReview();
+    private void OnReviewSpeak(object sender, RoutedEventArgs e) => SpeakReview();
+
+    private void OnReviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!ReviewPanel.IsVisible || _reviewSession is not { } session || SearchBox.IsKeyboardFocusWithin
+            || Keyboard.FocusedElement is TextBoxBase || e.OriginalSource is TextBoxBase) return;
+        if (Keyboard.Modifiers != ModifierKeys.None && !(Keyboard.Modifiers == ModifierKeys.Shift && e.Key == Key.P)) return;
+
+        // Leave Space/Enter to the focused button. In particular, never turn a Skip into a reveal.
+        Action? command = e.Key switch
+        {
+            Key.Escape => CloseReview,
+            Key.R when session.IsFinished => StartReview,
+            Key.Enter when session.IsFinished &&
+                (Keyboard.FocusedElement is not ButtonBase || ReviewAnotherRoundButton.IsKeyboardFocusWithin) => StartReview,
+            _ when session.IsFinished => null,
+            Key.P => SpeakReview,
+            Key.S => SkipReview,
+            Key.Space or Key.Enter when !session.IsRevealed &&
+                (Keyboard.FocusedElement is not ButtonBase || ReviewRevealButton.IsKeyboardFocusWithin) => RevealReview,
+            Key.D1 or Key.NumPad1 or Key.R when session.IsRevealed => () => RateReview(remembered: true),
+            Key.D2 or Key.NumPad2 or Key.A when session.IsRevealed => () => RateReview(remembered: false),
+            _ => null,
+        };
+        if (command is null) return;
+        e.Handled = true;
+        if (!e.IsRepeat) command();
+    }
+
+    private void SpeakReview()
+    {
+        if (_reviewSession?.CurrentQuestion is not { } q) return;
+        // A cloze must not give away the missing word before reveal.
+        var text = _reviewSession.IsRevealed && q.IsContextQuestion ? q.Sentence : q.PromptText;
+        var source = _store.Entries.FirstOrDefault(entry => entry.Id == q.EntryId)?.SourceLanguage;
+        var lang = SpeechLanguage.Guess(q.IsContextQuestion ? q.Sentence : text, source);
+        var result = _speech.TrySpeak(text, lang, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+        ReviewSpeechNotice.Visibility = result == SpeakResult.Started ? Visibility.Collapsed : Visibility.Visible;
+        if (result != SpeakResult.Started) ReviewSpeechNotice.Text = SpeechMessages.For(result, lang);
+    }
+
+    private void RevealReview()
+    {
+        if (_reviewSession?.CurrentQuestion is not { } q || !_reviewSession.Reveal()) return;
+        RenderQuestion(q, revealed: true);
+        ReviewScroll.Focus();
+        ReviewAnswerPanel.BringIntoView();
+    }
 
     private void RateReview(bool remembered)
     {
@@ -485,98 +545,103 @@ public partial class VocabularyWindow : Window
             ReviewErrorText.Visibility = Visibility.Visible;
             return;
         }
-
-        ReviewErrorText.Visibility = Visibility.Collapsed;
-        if (status == ContextReviewRateStatus.Missing)
+        var preserveStatus = status == ContextReviewRateStatus.Missing;
+        if (preserveStatus)
             StatusText.Text = Loc.T("Review_Missing");
-        if (_reviewSession.IsFinished)
-        {
-            if (status != ContextReviewRateStatus.Missing)
-                StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
-            _reviewSession = null;
-            ReviewPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-        RenderReview();
+        ShowReviewStep(preserveStatus);
     }
 
-    private void OnReviewSkip(object sender, RoutedEventArgs e)
+    private void SkipReview()
     {
-        if (_reviewSession is null) return;
-        _reviewSession.Skip();
-        if (_reviewSession.IsFinished)
-        {
-            StatusText.Text = Loc.T("Review_Done", _reviewSession.RememberedCount, _reviewSession.PracticeAgainCount, _reviewSession.SkippedCount);
-            _reviewSession = null;
-            ReviewPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-        RenderReview();
+        if (_reviewSession?.Skip() == true) ShowReviewStep();
     }
 
-    private void OnReviewClose(object sender, RoutedEventArgs e)
+    private void CloseReview()
     {
+        _speech.Stop();
         _reviewSession?.Close();
         _reviewSession = null;
         ReviewPanel.Visibility = Visibility.Collapsed;
+        VocabMainGrid.Visibility = Visibility.Visible;
+        ReviewStartButton.Focus();
     }
 
-    private void RenderReview()
+    private void ShowReviewStep(bool preserveStatus = false)
     {
-        if (_reviewSession is null || _reviewSession.CurrentQuestion is not { } q)
+        if (_reviewSession is not { } session) return;
+        _speech.Stop();
+        ReviewSpeechNotice.Visibility = ReviewErrorText.Visibility = Visibility.Collapsed;
+        ReviewPanel.Visibility = Visibility.Visible;
+        ReviewReadOnlyBanner.Visibility = session.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
+        ReviewQuestionPanel.Visibility = session.IsFinished ? Visibility.Collapsed : Visibility.Visible;
+        ReviewSummaryPanel.Visibility = session.IsFinished ? Visibility.Visible : Visibility.Collapsed;
+        VocabMainGrid.Visibility = session.IsFinished ? Visibility.Visible : Visibility.Collapsed;
+        if (session.CurrentQuestion is not { } q)
         {
-            ReviewPanel.Visibility = Visibility.Collapsed;
+            ReviewRememberedCount.Text = session.RememberedCount.ToString(CultureInfo.CurrentCulture);
+            ReviewPracticeCount.Text = session.PracticeAgainCount.ToString(CultureInfo.CurrentCulture);
+            ReviewSkippedCount.Text = session.SkippedCount.ToString(CultureInfo.CurrentCulture);
+            var doneText = Loc.T("Review_Done", session.RememberedCount, session.PracticeAgainCount, session.SkippedCount);
+            if (!preserveStatus) StatusText.Text = doneText;
+            AutomationProperties.SetName(ReviewSummaryPanel, doneText);
+            ReviewAnotherRoundButton.Focus();
             return;
         }
 
-        ReviewPanel.Visibility = Visibility.Visible;
-        ReviewReadOnlyBanner.Visibility = _reviewSession.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
-        ReviewErrorText.Visibility = _reviewSession.LastSaveFailed ? Visibility.Visible : Visibility.Collapsed;
-        ReviewHeaderText.Text = q.IsContextQuestion
-            ? Loc.T("Review_Progress", _reviewSession.CurrentIndex + 1, _reviewSession.TotalCount)
-            : Loc.T("Review_ProgressLegacy", _reviewSession.CurrentIndex + 1, _reviewSession.TotalCount);
-
-        ReviewPromptText.Inlines.Clear();
-        if (q.Mode == ContextReviewMode.Meaning && q.IsContextQuestion && q.Start >= 0 && q.End <= q.Sentence.Length)
+        Loc.Bind(ReviewModeText, TextBlock.TextProperty, q.Mode switch
         {
-            if (q.Start > 0) ReviewPromptText.Inlines.Add(new Run(q.Sentence[..q.Start]));
-            ReviewPromptText.Inlines.Add(new Run(q.Sentence[q.Start..q.End]) { FontWeight = FontWeights.Bold });
-            if (q.End < q.Sentence.Length) ReviewPromptText.Inlines.Add(new Run(q.Sentence[q.End..]));
-        }
-        else
-        {
-            ReviewPromptText.Inlines.Add(new Run(q.PromptText));
-        }
+            ContextReviewMode.Meaning => "Review_ModeMeaning",
+            ContextReviewMode.Cloze => "Review_ModeCloze",
+            _ => "Review_ModeLegacy",
+        });
+        ReviewHeaderText.Text = Loc.T(q.IsContextQuestion ? "Review_Progress" : "Review_ProgressLegacy",
+            session.CurrentIndex + 1, session.TotalCount);
+        RenderSteps(session);
+        RenderQuestion(q, session.IsRevealed);
+        ReviewScroll.ScrollToTop();
+        ReviewRevealButton.Focus();
+    }
 
-        var revealed = _reviewSession.IsRevealed;
+    private void RenderSteps(ContextReviewSession session)
+    {
+        ReviewSteps.Children.Clear();
+        for (var i = 0; i < session.TotalCount; i++)
+        {
+            var active = i == session.CurrentIndex;
+            var size = active ? 11 : 7;
+            var dot = new Border
+            {
+                Width = size, Height = size, CornerRadius = new CornerRadius(size / 2.0),
+                Margin = new Thickness(0, 0, 5, 0), BorderThickness = new Thickness(active ? 2 : 1),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            dot.SetResourceReference(Border.BorderBrushProperty,
+                active ? "Popup.Accent" : i < session.CurrentIndex ? "Ui.Success" : "Popup.Border");
+            if (i < session.CurrentIndex) dot.SetResourceReference(Border.BackgroundProperty, "Ui.Success");
+            ReviewSteps.Children.Add(dot);
+        }
+    }
+
+    private void RenderQuestion(ContextReviewQuestion q, bool revealed)
+    {
+        RenderSentence(ReviewPromptText, VocabularyContextLine.ForReview(q, revealed), review: true);
+        Loc.Bind(ReviewKeysText, TextBlock.TextProperty, revealed ? "Review_RateKeys" : "Review_RevealKeys");
         ReviewAnswerPanel.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
         ReviewRevealButton.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
-        ReviewRememberButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
-        ReviewAgainButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+        ReviewRememberButton.Visibility = ReviewAgainButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+        if (!revealed) return;
 
-        if (revealed)
+        if (q.Mode == ContextReviewMode.Cloze)
         {
-            if (q.Mode == ContextReviewMode.Cloze)
-            {
-                var answer = string.IsNullOrEmpty(q.Surface) ? q.Term : q.Surface;
-                var lemma = !string.IsNullOrEmpty(q.Term) && !string.Equals(q.Term, answer, StringComparison.OrdinalIgnoreCase)
-                    ? $" ({q.Term})"
-                    : string.Empty;
-                ReviewMeaningText.Text = $"{answer}{lemma} — {q.Meaning}";
-            }
-            else
-            {
-                ReviewMeaningText.Text = q.Meaning;
-            }
-            if (q.Evidence.Count > 0)
-            {
-                ReviewEvidenceText.Text = Loc.T("Review_EvidenceLabel", string.Join(" · ", q.Evidence));
-                ReviewEvidenceText.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                ReviewEvidenceText.Visibility = Visibility.Collapsed;
-            }
+            var answer = string.IsNullOrEmpty(q.Surface) ? q.Term : q.Surface;
+            var lemma = !string.IsNullOrEmpty(q.Term) && !string.Equals(q.Term, answer, StringComparison.OrdinalIgnoreCase)
+                ? $" ({q.Term})" : string.Empty;
+            ReviewMeaningText.Text = $"{answer}{lemma} — {q.Meaning}";
         }
+        else ReviewMeaningText.Text = q.Meaning;
+
+        ReviewEvidenceText.Visibility = q.Evidence.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (q.Evidence.Count > 0)
+            ReviewEvidenceText.Text = Loc.T("Review_EvidenceLabel", string.Join(" · ", q.Evidence));
     }
 }

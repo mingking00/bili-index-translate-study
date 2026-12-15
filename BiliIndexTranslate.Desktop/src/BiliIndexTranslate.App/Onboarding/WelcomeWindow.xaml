@@ -4,38 +4,86 @@
         xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
         Title="Bili Index Translate"
         Style="{StaticResource UiWindow}"
-        Width="520" SizeToContent="Height" ResizeMode="NoResize"
+        Width="586" SizeToContent="Height" ResizeMode="NoResize"
+        MaxHeight="{Binding Height, Source={x:Static SystemParameters.WorkArea}}"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
-  <StackPanel Margin="26,22,26,20">
-    <TextBlock Text="{loc:Tr Welcome_Tagline}" FontSize="20" FontWeight="SemiBold" />
-    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Ui.TextSecondary}"
-               Text="{loc:Tr Welcome_Intro}" />
-
-    <TextBlock Margin="0,18,0,6" Text="{loc:Tr Welcome_Try}" FontWeight="SemiBold" />
-    <TextBox x:Name="DemoBox" IsReadOnly="True" TextWrapping="Wrap" Padding="12" FontSize="14" TextBlock.LineHeight="24"
-             Background="{DynamicResource Ui.Panel}" Foreground="{DynamicResource Ui.Text}" BorderBrush="{DynamicResource Ui.Border}"
-             AutomationProperties.Name="{loc:Tr Welcome_DemoAria}"
-             Text="Reading in another language should feel effortless. Select this sentence with the mouse, release the button, and wait a moment. Then click anywhere else to let the card disappear." />
-
-    <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12">
-      <Run Text="{loc:Tr Welcome_Tray}" />
-      <LineBreak />
-      <Run Text="{loc:Tr Welcome_Privacy}" />
-    </TextBlock>
-
-    <TextBlock x:Name="HookWarning" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" FontSize="12" Visibility="Collapsed" />
-
-    <!-- The buttons' column is sized to them so they are never clipped; the check box keeps its place first in tab and reading order. -->
-    <Grid Margin="0,20,0,0">
+  <Window.Resources>
+    <Style x:Key="HighlightLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Resources>
+  <DockPanel Margin="24,0,24,18">
+    <Grid DockPanel.Dock="Bottom" Margin="0,16,0,0" KeyboardNavigation.TabIndex="1">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <CheckBox x:Name="DontShowBox" Grid.Column="0" Margin="0,0,12,0" Content="{loc:Tr Welcome_DontShow}" IsChecked="True" VerticalAlignment="Center" Style="{StaticResource UiCheckBox}" />
+      <CheckBox x:Name="DontShowBox" Margin="0,0,12,0" Content="{loc:Tr Welcome_DontShow}" IsChecked="True"
+                VerticalAlignment="Center" Style="{StaticResource UiCheckBox}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal">
         <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Tray_Settings}" Margin="0,0,8,0" Click="OnSettings" />
         <Button Style="{StaticResource PrimaryButton}" Content="{loc:Tr Welcome_Start}" Click="OnClose" IsDefault="True" />
       </StackPanel>
     </Grid>
-  </StackPanel>
+
+    <ScrollViewer Style="{StaticResource ThinScrollViewer}" KeyboardNavigation.TabIndex="0">
+      <StackPanel Margin="0,20,0,0">
+        <DockPanel>
+          <Border Width="46" Height="46" Margin="0,0,13,0" CornerRadius="12" Background="{DynamicResource Popup.AccentSoft}">
+            <TextBlock Text="&#xE8F1;" Style="{StaticResource SectionIcon}" FontSize="24" Margin="0" HorizontalAlignment="Center" />
+          </Border>
+          <StackPanel>
+            <TextBlock Text="Bili Index Translate" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Tr Welcome_Tagline}" Foreground="{DynamicResource Ui.TextSecondary}" />
+          </StackPanel>
+        </DockPanel>
+        <TextBlock Margin="0,14,0,16" TextWrapping="Wrap" LineHeight="20" Text="{loc:Tr Welcome_Intro}" />
+
+        <Border Background="{DynamicResource Popup.SurfaceAlt}" CornerRadius="8" Padding="0,13,14,13">
+          <DockPanel>
+            <Border Width="2.5" CornerRadius="1.25" Background="{DynamicResource Popup.Accent}" Margin="0,1,14,1" UseLayoutRounding="False" />
+            <StackPanel>
+              <TextBlock Text="{loc:Tr Welcome_Try}" Foreground="{DynamicResource Popup.Accent}" FontWeight="SemiBold" />
+              <TextBox x:Name="DemoBox" IsReadOnly="True" TextWrapping="Wrap" Padding="3" FontSize="15" TextBlock.LineHeight="23"
+                       Style="{StaticResource UiTextBox}" Margin="-4,3,0,-4" Background="{DynamicResource Popup.SurfaceAlt}" BorderBrush="Transparent"
+                       AutomationProperties.Name="{loc:Tr Welcome_DemoAria}"
+                       Text="Reading in another language should feel effortless. Select this sentence with the mouse, release the button, and wait a moment. Then click anywhere else to let the card disappear." />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+
+        <UniformGrid Columns="3" Margin="0,16">
+          <DockPanel HorizontalAlignment="Center">
+            <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE8C1;" />
+            <TextBlock Style="{StaticResource HighlightLabel}" Text="{loc:Tr Welcome_Select}" />
+          </DockPanel>
+          <Border BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="1,0" Padding="8,0">
+            <DockPanel HorizontalAlignment="Center">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE78A;" />
+              <StackPanel>
+                <TextBlock Style="{StaticResource HighlightLabel}" Text="{loc:Tr Welcome_Snip}" />
+                <TextBlock Text="Alt+Shift+S" FontFamily="{StaticResource Mono.FontFamily}" Style="{StaticResource HintText}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <DockPanel HorizontalAlignment="Center">
+            <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE82D;" />
+            <TextBlock Style="{StaticResource HighlightLabel}" Text="{loc:Tr Welcome_Study}" />
+          </DockPanel>
+        </UniformGrid>
+
+        <TextBlock Text="{loc:Tr Welcome_Tray}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,12" />
+        <Border Style="{StaticResource UiSectionCard}" Padding="12,10" Margin="0">
+          <DockPanel>
+            <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE72E;" VerticalAlignment="Top" Margin="0,2,9,0" />
+            <TextBlock Style="{StaticResource HintText}" FontSize="12" Margin="0" Text="{loc:Tr Welcome_Privacy}" />
+          </DockPanel>
+        </Border>
+        <TextBlock x:Name="HookWarning" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}"
+                   FontSize="12" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
 </Window>

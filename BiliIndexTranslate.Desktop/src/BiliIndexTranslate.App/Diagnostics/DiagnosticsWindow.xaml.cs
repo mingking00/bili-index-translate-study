@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Settings;
@@ -19,12 +20,13 @@ public partial class DiagnosticsWindow : Window
     private readonly string _dataDir;
     private readonly Func<string> _systemInfo;
     private readonly DispatcherTimer _refresh;
-    private bool _dirty = true;
+    private volatile bool _dirty = true;
 
     public DiagnosticsWindow(DiagnosticsLog log, TimingStats timings, AppSupportRegistry registry, Func<string> header,
         Func<AppSettings> settings, string dataDir, Func<string> systemInfo)
     {
         InitializeComponent();
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _log = log;
         _timings = timings;
         _registry = registry;
@@ -39,6 +41,10 @@ public partial class DiagnosticsWindow : Window
         Closed += (_, _) => { _refresh.Stop(); _log.EntryAdded -= OnEntry; };
     }
 
+    // Reserve space for the filter and log even with both sections expanded on a short display.
+    private void OnLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+        => SummaryScroll.MaxHeight = Math.Max(0, e.NewSize.Height - 150);
+
     private void OnEntry(DiagnosticEntry entry) => _dirty = true;
 
     private void Render()
@@ -47,8 +53,18 @@ public partial class DiagnosticsWindow : Window
         Summary.Text = _header();
         TimingsBox.Text = RenderTimings();
         AppsBox.Text = RenderApps();
+        RenderLog();
+    }
+
+    private void OnFilterChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded) RenderLog();
+    }
+
+    private void RenderLog()
+    {
         var atEnd = LogBox.VerticalOffset >= LogBox.ExtentHeight - LogBox.ViewportHeight - 4;
-        LogBox.Text = _log.Render();
+        LogBox.Text = _log.Render(LogFilterBox.Text);
         if (atEnd) LogBox.ScrollToEnd();
     }
 
@@ -90,8 +106,15 @@ public partial class DiagnosticsWindow : Window
 
     private void OnCopyReport(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetDataObject(BuildReport(), true); }
-        catch (Exception) { /* clipboard busy */ }
+        try
+        {
+            Clipboard.SetDataObject(BuildReport(), true);
+            ShowExportStatus(Loc.T("Diag_Copied"));
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            ShowExportStatus(Loc.T("Diag_ClipboardBusy"), isError: true);
+        }
     }
 
     private void OnClear(object sender, RoutedEventArgs e)
@@ -135,7 +158,7 @@ public partial class DiagnosticsWindow : Window
         }
         catch (Exception ex)
         {
-            ShowExportStatus(Loc.T("Diag_ExportFailed", ex.Message));
+            ShowExportStatus(Loc.T("Diag_ExportFailed", ex.Message), isError: true);
         }
         finally
         {
@@ -169,9 +192,11 @@ public partial class DiagnosticsWindow : Window
         }
     }
 
-    private void ShowExportStatus(string text)
+    private void ShowExportStatus(string text, bool isError = false)
     {
         ExportStatus.Text = text;
+        ExportStatus.SetResourceReference(TextBlock.ForegroundProperty, isError ? "Ui.Error" : "Ui.Success");
         ExportStatus.Visibility = Visibility.Visible;
+        ExportStatus.BringIntoView();
     }
 }

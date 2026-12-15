@@ -12,6 +12,39 @@
         FontFamily="{StaticResource Popup.FontFamily}"
         AutomationProperties.Name="{loc:Tr Popup_Aria}">
 
+  <Window.Resources>
+    <Style x:Key="DeepReadChip" TargetType="Button" BasedOn="{StaticResource TextActionButton}">
+      <Setter Property="Padding" Value="7,2" />
+      <Setter Property="Margin" Value="0,0,4,4" />
+      <Setter Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Pill" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Popup.Hover}" />
+                <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Popup.Pressed}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="DeepReadActiveChip" TargetType="Button" BasedOn="{StaticResource DeepReadChip}">
+      <Setter Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </Window.Resources>
+
   <!-- Outer margin reserves room for the shadow; PopupPresenter subtracts it when placing the card. -->
   <Grid x:Name="Root" Margin="14">
     <Border x:Name="Card"
@@ -171,7 +204,7 @@
             </Grid>
 
             <ScrollViewer x:Name="DeepReadScroll" Grid.Row="1" Style="{StaticResource ThinScrollViewer}" MaxHeight="160">
-              <StackPanel>
+              <StackPanel x:Name="DeepReadContentStack">
                 <ScrollViewer x:Name="DeepReadTokensScroll" Style="{StaticResource ThinScrollViewer}" MaxHeight="72" Margin="0,2,0,4">
                   <WrapPanel x:Name="DeepReadTokensPanel" />
                 </ScrollViewer>
@@ -181,8 +214,9 @@
                            Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4" />
 
                 <Border x:Name="DeepReadPreviewBox" Visibility="Collapsed"
-                        BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="1" CornerRadius="4"
-                        Padding="8,6" Margin="0,2,0,4">
+                        Background="{DynamicResource Popup.SurfaceAlt}" CornerRadius="6"
+                        BorderBrush="{DynamicResource Popup.Border}" BorderThickness="1"
+                        Padding="10,7" Margin="0,2,0,4">
                   <StackPanel>
                     <TextBlock x:Name="DeepReadPreviewText" Foreground="{DynamicResource Popup.Text}"
                                FontSize="12.5" TextWrapping="Wrap" LineHeight="18"
@@ -190,12 +224,10 @@
                     <TextBlock x:Name="DeepReadScopeHint" Foreground="{DynamicResource Popup.TextSecondary}"
                                FontFamily="{StaticResource Ui.FontFamily}" FontSize="11" TextWrapping="Wrap"
                                Margin="0,4,0,0" />
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                      <Button x:Name="DeepReadConfirmButton" Style="{StaticResource TextActionButton}"
-                              Padding="8,3" FontSize="11.5" Content="{loc:Tr DeepRead_ConfirmSend}"
-                              AutomationProperties.Name="{loc:Tr DeepRead_ConfirmSend}"
-                              Click="OnDeepReadConfirmClick" />
-                    </StackPanel>
+                    <Button x:Name="DeepReadConfirmButton" Style="{StaticResource DeepReadActiveChip}"
+                            Focusable="False" IsTabStop="False" HorizontalAlignment="Left" Margin="0,7,0,0"
+                            Padding="10,3" Content="{loc:Tr DeepRead_ConfirmSend}"
+                            AutomationProperties.Name="{loc:Tr DeepRead_ConfirmSend}" Click="OnDeepReadConfirmClick" />
                   </StackPanel>
                 </Border>
 
@@ -204,24 +236,32 @@
                            Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,4"
                            AutomationProperties.LiveSetting="Polite" />
 
-                <StackPanel x:Name="DeepReadResultPanel" Visibility="Collapsed" Margin="0,4,0,0">
-                  <TextBlock x:Name="DeepReadTermText" FontWeight="SemiBold" FontSize="13"
-                             Foreground="{DynamicResource Popup.Text}" TextWrapping="Wrap" />
-                  <TextBlock x:Name="DeepReadMeaningText" FontSize="12.5"
-                             Foreground="{DynamicResource Popup.Text}" TextWrapping="Wrap" Margin="0,2,0,4"
-                             AutomationProperties.LiveSetting="Polite" />
-                  <WrapPanel x:Name="DeepReadEvidencePanel" Margin="0,0,0,4" />
-                  <TextBlock x:Name="DeepReadNoEvidenceText" Visibility="Collapsed"
-                             Text="{loc:Tr DeepRead_NoEvidence}"
-                             FontFamily="{StaticResource Ui.FontFamily}" FontSize="11"
-                             Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4" />
-                  <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                    <Button x:Name="DeepReadSaveButton" Style="{StaticResource TextActionButton}"
-                            Padding="8,2" FontSize="11.5" Content="{loc:Tr DeepRead_SaveSense}"
-                            AutomationProperties.Name="{loc:Tr DeepRead_SaveSense}"
+                <Border x:Name="DeepReadResultPanel" Visibility="Collapsed" Margin="0,3,0,4" Padding="10,6"
+                        Background="{DynamicResource Popup.SurfaceAlt}" CornerRadius="5"
+                        BorderBrush="{DynamicResource Popup.Accent}" BorderThickness="2.5,0,0,0">
+                  <StackPanel>
+                    <DockPanel>
+                      <Button x:Name="DeepReadSpeakButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                              Focusable="False" IsTabStop="False" Content="&#xE767;" Margin="6,0,0,0"
+                              ToolTip="{loc:Tr DeepRead_Speak}" AutomationProperties.Name="{loc:Tr DeepRead_Speak}"
+                              Click="OnDeepReadSpeakClick" />
+                      <TextBlock x:Name="DeepReadTermText" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource Popup.Text}" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <TextBlock x:Name="DeepReadMeaningText" FontSize="13" LineHeight="19"
+                               Foreground="{DynamicResource Popup.Text}" TextWrapping="Wrap" Margin="0,2,0,5"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <WrapPanel x:Name="DeepReadEvidencePanel" />
+                    <TextBlock x:Name="DeepReadNoEvidenceText" Visibility="Collapsed"
+                               Text="{loc:Tr DeepRead_NoEvidence}"
+                               FontFamily="{StaticResource Ui.FontFamily}" FontSize="11"
+                               Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                    <Button x:Name="DeepReadSaveButton" Style="{StaticResource DeepReadChip}" HorizontalAlignment="Left"
+                            Focusable="False" IsTabStop="False" Margin="0,2,0,0" Padding="9,3" FontSize="11.5"
+                            Content="{loc:Tr DeepRead_SaveSense}" AutomationProperties.Name="{loc:Tr DeepRead_SaveSense}"
                             Click="OnDeepReadSaveClick" />
                   </StackPanel>
-                </StackPanel>
+                </Border>
 
                 <StackPanel x:Name="DeepReadErrorPanel" Visibility="Collapsed" Margin="0,4,0,0">
                   <TextBlock x:Name="DeepReadErrorText" Foreground="{DynamicResource Popup.Error}"

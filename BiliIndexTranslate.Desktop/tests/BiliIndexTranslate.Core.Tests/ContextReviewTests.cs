@@ -59,6 +59,44 @@ public class ContextReviewTests
         Assert.Equal(round.Questions.Count, round.Questions.Select(q => q.EntryId).Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(ContextReviewMode.Meaning, "charged")]
+    [InlineData(ContextReviewMode.Cloze, ContextReviewPlanner.ClozeBlank)]
+    public void Prompt_KeepsTargetAndCluesAlignedAcrossEmojiAndOverlappingEvidence(ContextReviewMode mode, string target)
+    {
+        const string sentence = "🔋 They charged a fee 💰.";
+        var start = sentence.IndexOf("charged", StringComparison.Ordinal);
+        var prompt = $"🔋 They {target} a fee 💰.";
+        var question = new ContextReviewQuestion("id", "charge", "charged", "收费", mode, true, sentence,
+            start, start + 7, ["🔋", "ged a fee", "fee 💰", "absent", "\uD83D", "\uDCB0"], prompt);
+
+        var hidden = VocabularyContextLine.ForReview(question, revealed: false);
+        Assert.Equal(prompt, string.Concat(hidden.Segments.Select(s => s.Text)));
+        Assert.Equal(target, Assert.Single(hidden.Segments, s => s.Bold).Text);
+        Assert.DoesNotContain(hidden.Segments, s => s.Highlight);
+
+        var shown = VocabularyContextLine.ForReview(question, revealed: true);
+        Assert.Equal(prompt, shown.Text);
+        Assert.Equal(prompt, string.Concat(shown.Segments.Select(s => s.Text)));
+        Assert.Equal(target, string.Concat(shown.Segments.Where(s => s.Bold).Select(s => s.Text)));
+        Assert.Equal(mode == ContextReviewMode.Cloze ? "🔋 a fee 💰" : "🔋ged a fee 💰",
+            string.Concat(shown.Segments.Where(s => s.Highlight).Select(s => s.Text)));
+        Assert.All(shown.Segments, s =>
+        {
+            Assert.False(char.IsLowSurrogate(s.Text[0]));
+            Assert.False(char.IsHighSurrogate(s.Text[^1]));
+        });
+    }
+
+    [Fact]
+    public void Prompt_LegacyFlipPreservesPlainTextEvenWhenItContainsUnderscores()
+    {
+        var question = new ContextReviewQuestion("id", "a____b", "a____b", "", ContextReviewMode.LegacyFlip,
+            false, "", 0, 0, [], "a____b");
+        var shown = VocabularyContextLine.ForReview(question, revealed: true);
+        Assert.Equal(new VocabularyContextSegment(question.PromptText, false, false), Assert.Single(shown.Segments));
+    }
+
     [Fact]
     public void FewerThanThreeContexts_EmptyStore_AndLegacyFlipFallback()
     {

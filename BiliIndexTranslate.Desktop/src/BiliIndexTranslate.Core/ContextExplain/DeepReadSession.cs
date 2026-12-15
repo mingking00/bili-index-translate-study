@@ -31,6 +31,7 @@ public sealed partial class DeepReadController
     private readonly Action? _cancelUpstream;
     private long _nextRequestId;
     private int? _anchorTokenIndex;
+    private (int Start, int End) _paragraphSelection;
 
     public DeepReadController(Action? cancelUpstream = null)
     {
@@ -50,6 +51,11 @@ public sealed partial class DeepReadController
     public long ActiveRequestId { get; private set; }
 
     public bool IsOpen => Stage != DeepReadStage.Closed;
+
+    // PendingSpan is relative to a single sentence. Tokens use offsets in the original paragraph.
+    public bool IsTokenSelected(int index)
+        => PendingSpan is not null && index >= 0 && index < Tokens.Count
+           && Tokens[index].Start < _paragraphSelection.End && Tokens[index].End > _paragraphSelection.Start;
 
     /// <summary>Tokenizes a paragraph into clickable non-whitespace runs with trimmed punctuation bounds.</summary>
     public static IReadOnlyList<DeepReadToken> Tokenize(string? paragraph)
@@ -137,6 +143,7 @@ public sealed partial class DeepReadController
         var extracted = ContextSentenceExtractor.ExtractFromParagraph(Paragraph, startOffset, endOffset);
         if (extracted.IsValid && extracted.Span is not null)
         {
+            _paragraphSelection = (startOffset, endOffset);
             PendingSpan = extracted.Span;
             ValidationFailure = ContextSelectionFailureReason.None;
             ValidationDetail = null;

@@ -90,6 +90,7 @@ internal sealed class PopupPresenter : IDisposable
         _window?.RefreshVocabularyStar();
         foreach (var p in _pinned) p.RefreshVocabularyStar();
         _studyWindow?.RefreshVocabularyStar();
+        if (_deepRead.Result is { } result) _deepReadOwner?.RefreshDeepReadSave(result);
     }
 
     public event Action? PinRequested;
@@ -187,6 +188,7 @@ internal sealed class PopupPresenter : IDisposable
         w.DeepReadClosed += () => CloseDeepRead(w);
         w.DeepReadEvidenceClicked += idx => ToggleDeepReadEvidence(w, idx);
         w.DeepReadSaveRequested += () => SaveDeepReadResult(w);
+        w.DeepReadSpeakRequested += slow => SpeakDeepRead(w, slow);
         w.SpeakRequested += slow => SpeakOriginal(w, slow);
         w.OriginalToggled += show => { _showOriginal = show; ShowOriginalChanged?.Invoke(show); Replace(); };
         w.SizeChanged += (_, _) =>
@@ -310,6 +312,21 @@ internal sealed class PopupPresenter : IDisposable
         if (string.IsNullOrEmpty(source)) return;
         var lang = SpeechLanguage.Guess(source, _sourceLanguage());
         _log.Info("speech", $"speak original (lang {lang}{(slow ? ", slow" : string.Empty)}, {source.Length} chars)");
+        Speak(owner, source, lang, slow);
+    }
+
+    private void SpeakDeepRead(PopupWindow owner, bool slow)
+    {
+        if (!ReferenceEquals(_deepReadOwner, owner) || _deepRead.Result is not { } result) return;
+        var term = result.Answer.Term;
+        var language = result.Answer.SourceLanguage;
+        if (string.IsNullOrWhiteSpace(language) || language.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            language = SpeechLanguage.Guess(result.Span.Sentence, _sourceLanguage());
+        Speak(owner, string.IsNullOrWhiteSpace(term) ? result.Span.Target : term, language, slow);
+    }
+
+    private void Speak(PopupWindow owner, string source, string lang, bool slow)
+    {
         switch (_speech.TrySpeak(source, lang, slow))
         {
             case SpeakResult.Started:
@@ -738,12 +755,13 @@ internal sealed class PopupPresenter : IDisposable
         }
 
         // Multiple existing senses (or existing sense with contexts): show explicit menu, never auto-merge by spelling.
-        var menu = new System.Windows.Controls.ContextMenu();
+        var menu = new System.Windows.Controls.ContextMenu { Focusable = false, IsTabStop = false };
         foreach (var sense in saved)
         {
             var count = sense.Contexts?.Count ?? 0;
             var item = new System.Windows.Controls.MenuItem
             {
+                Focusable = false, IsTabStop = false,
                 Header = Loc.T("Vocab_AddContextMenu", count, Core.Vocabulary.VocabularyContext.MaxPerEntry, Core.Vocabulary.VocabularyStarMenu.MeaningLabel(sense)),
                 IsEnabled = count < Core.Vocabulary.VocabularyContext.MaxPerEntry,
             };
@@ -752,7 +770,7 @@ internal sealed class PopupPresenter : IDisposable
             menu.Items.Add(item);
         }
         menu.Items.Add(new System.Windows.Controls.Separator());
-        var newSenseItem = new System.Windows.Controls.MenuItem { Header = Loc.T("Vocab_MenuNewSense") };
+        var newSenseItem = new System.Windows.Controls.MenuItem { Focusable = false, IsTabStop = false, Header = Loc.T("Vocab_MenuNewSense") };
         newSenseItem.Click += (_, _) => owner.FlashCaption(_vocabulary.SaveContextExplainNewSense(res));
         menu.Items.Add(newSenseItem);
         menu.IsOpen = true;

@@ -55,6 +55,32 @@ public class DeepReadControllerTests
     }
 
     [Fact]
+    public void ActiveTokens_UseParagraphOffsetsAndKeepTheAnchorWhenExtendingInReverse()
+    {
+        var ctrl = new DeepReadController();
+        ctrl.Open(1, "We try again. They will try again at dawn.");
+        int[] Selected() => ctrl.Tokens.Where(t => ctrl.IsTokenSelected(t.Index)).Select(t => t.Index).ToArray();
+
+        Assert.Empty(Selected());
+        ctrl.SelectToken(6);
+        Assert.Equal([6], Selected());
+        ctrl.SelectToken(4, extendRange: true);
+        Assert.Equal([4, 5, 6], Selected());
+        ctrl.SelectToken(7, extendRange: true);
+        Assert.Equal([6, 7], Selected());
+        Assert.False(ctrl.IsTokenSelected(-1));
+        Assert.False(ctrl.IsTokenSelected(ctrl.Tokens.Count));
+        ctrl.SelectToken(1, extendRange: true);
+        Assert.Empty(Selected());
+        ctrl.PickSpan(3, 6);
+        Assert.Equal([1], Selected());
+        ctrl.Close();
+        Assert.Empty(Selected());
+        ctrl.Open(2, Canonical);
+        Assert.Empty(Selected());
+    }
+
+    [Fact]
     public void SelectingAcrossSentenceBoundary_EntersInvalidTarget_AndBlocksConfirm()
     {
         var ctrl = new DeepReadController();

@@ -118,6 +118,10 @@ internal static class ScreenSnipOverlay
 
     private sealed class SnipForm : Form
     {
+        private static readonly Color Charcoal = Color.FromArgb(0x23, 0x21, 0x20);
+        private static readonly Color Terracotta = Color.FromArgb(0xE0, 0x9A, 0x75);
+        private static readonly Color Linen = Color.FromArgb(0xEA, 0xE5, 0xDE);
+        private static readonly Color PillBorder = Color.FromArgb(0x5A, 0x53, 0x4C);
         private readonly Bitmap _frozen;
         private Point _start;
         private Point _current;
@@ -214,7 +218,7 @@ internal static class ScreenSnipOverlay
             var g = e.Graphics;
             g.DrawImageUnscaled(_frozen, 0, 0);
 
-            using var dimBrush = new SolidBrush(Color.FromArgb(92, 15, 23, 42));
+            using var dimBrush = new SolidBrush(Color.FromArgb(92, _highContrast ? SystemColors.Window : Charcoal));
             if (_dragging)
             {
                 var sel = BuildRect(_start, _current);
@@ -226,34 +230,59 @@ internal static class ScreenSnipOverlay
 
                 if (sel.Width > 1 && sel.Height > 1)
                 {
-                    using var borderPen = _highContrast ? new Pen(SystemColors.Highlight, 3f) : new Pen(Color.FromArgb(255, 59, 130, 246), 2f);
+                    using var borderPen = _highContrast ? new Pen(SystemColors.Highlight, 3f) : new Pen(Terracotta, 2f);
                     g.DrawRectangle(borderPen, sel.X, sel.Y, sel.Width - 1, sel.Height - 1);
 
                     var label = Loc.T("Snip_Release", sel.Width, sel.Height);
-                    DrawPill(g, _highContrast, label, sel.X, Math.Max(8, sel.Y - 30));
+                    DrawPill(g, label, ClientRectangle, sel.Location);
                 }
             }
             else
             {
                 g.FillRectangle(dimBrush, 0, 0, Width, Height);
-                var primary = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, Width, Height);
-                var localCenterX = primary.Left - Left + primary.Width / 2;
-                var localTopY = primary.Top - Top + 28;
-                DrawPill(g, _highContrast, Loc.T("Snip_Hint"), localCenterX - 210, localTopY);
+                var primary = RectangleToClient(Screen.PrimaryScreen?.Bounds ?? Bounds);
+                DrawPill(g, Loc.T("Snip_Hint"), primary);
             }
         }
 
-        private static void DrawPill(Graphics g, bool highContrast, string text, int x, int y)
+        // The idle hint belongs to the primary monitor. While dragging, anchor above the selection instead.
+        private void DrawPill(Graphics g, string text, Rectangle area, Point? selection = null)
         {
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak
+                | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
             using var font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
-            var size = TextRenderer.MeasureText(g, text, font);
-            var box = new Rectangle(Math.Max(8, x), Math.Max(8, y), size.Width + 20, size.Height + 10);
-            // High contrast: opaque Window fill, WindowText border and text. Otherwise the fixed translucent dark pill.
-            using var bg = new SolidBrush(highContrast ? SystemColors.Window : Color.FromArgb(216, 15, 23, 42));
-            g.FillRectangle(bg, box);
-            using var border = new Pen(highContrast ? SystemColors.WindowText : Color.FromArgb(64, 255, 255, 255), 1f);
-            g.DrawRectangle(border, box);
-            TextRenderer.DrawText(g, text, font, new Point(box.X + 10, box.Y + 5), highContrast ? SystemColors.WindowText : Color.FromArgb(248, 250, 252));
+            var scale = g.DpiX / 96f;
+            var inset = (int)Math.Round(8 * scale);
+            var padding = (int)Math.Round(12 * scale);
+            var maxWidth = Math.Max(1, area.Width - 2 * (padding + inset));
+            var size = TextRenderer.MeasureText(g, text, font, new Size(maxWidth, int.MaxValue), flags);
+            var width = size.Width + 2 * padding;
+            var height = size.Height + padding;
+            var x = selection?.X ?? area.Left + (area.Width - width) / 2;
+            var y = selection is Point anchor ? anchor.Y - height - inset : area.Top + (int)Math.Round(28 * scale);
+            var box = new Rectangle(
+                Math.Max(area.Left + inset, Math.Min(x, area.Right - width - inset)),
+                Math.Max(area.Top + inset, Math.Min(y, area.Bottom - height - inset)), width, height);
+
+            if (_highContrast)
+            {
+                g.FillRectangle(SystemBrushes.Window, box);
+                g.DrawRectangle(SystemPens.WindowText, box);
+            }
+            else
+            {
+                using var path = new GraphicsPath();
+                var radius = height / 2;
+                path.AddRoundedRectangle(box, new Size(radius, radius));
+                using var background = new SolidBrush(Color.FromArgb(235, Charcoal));
+                using var border = new Pen(PillBorder);
+                var previous = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(background, path);
+                g.DrawPath(border, path);
+                g.SmoothingMode = previous;
+            }
+            TextRenderer.DrawText(g, text, font, box, _highContrast ? SystemColors.WindowText : Linen, flags);
         }
 
         private static Rectangle BuildRect(Point a, Point b)

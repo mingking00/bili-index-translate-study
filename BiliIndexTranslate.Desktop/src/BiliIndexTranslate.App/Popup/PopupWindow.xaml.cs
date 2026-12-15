@@ -80,6 +80,7 @@ public partial class PopupWindow : Window, IPopupSurface
     public event Action? DeepReadClosed;
     public event Action<int>? DeepReadEvidenceClicked;
     public event Action? DeepReadSaveRequested;
+    public event Action<bool>? DeepReadSpeakRequested;
     /// <summary>Raised by the speaker button; the argument is true for Shift+click (slow).</summary>
     public event Action<bool>? SpeakRequested;
     public event Action<bool>? OriginalToggled;
@@ -531,6 +532,21 @@ public partial class PopupWindow : Window, IPopupSurface
 
     private void OnDeepReadSaveClick(object sender, RoutedEventArgs e) => DeepReadSaveRequested?.Invoke();
 
+    private void OnDeepReadSpeakClick(object sender, RoutedEventArgs e)
+        => DeepReadSpeakRequested?.Invoke((Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+
+    private Style ChipStyle(bool selected) => (Style)FindResource(selected ? "DeepReadActiveChip" : "DeepReadChip");
+
+    internal void RefreshDeepReadSave(ContextExplainResult result)
+    {
+        DeepReadSaveButton.Visibility = VocabularyActions is null ? Visibility.Collapsed : Visibility.Visible;
+        var saved = VocabularyActions?.SavedSensesForContextExplain(result).Count > 0;
+        var key = saved ? "DeepRead_SavedSenses" : "DeepRead_SaveSense";
+        DeepReadSaveButton.Style = ChipStyle(saved);
+        Loc.Bind(DeepReadSaveButton, ContentControl.ContentProperty, key);
+        Loc.Bind(DeepReadSaveButton, AutomationProperties.HelpTextProperty, key);
+    }
+
     public void RenderDeepRead(DeepReadController controller)
     {
         if (!controller.IsOpen)
@@ -547,28 +563,22 @@ public partial class PopupWindow : Window, IPopupSurface
         {
             DeepReadScroll.ScrollToTop();
             DeepReadTokensScroll.ScrollToTop();
-        }
-
-        DeepReadTokensPanel.Children.Clear();
-        var tokenStyle = TryFindResource("TextActionButton") as Style;
-        foreach (var tok in controller.Tokens)
-        {
-            var btn = new Button
+            // Keep buttons and scroll position while the target or evidence changes.
+            DeepReadTokensPanel.Children.Clear();
+            foreach (var token in controller.Tokens)
             {
-                Content = tok.Text,
-                Padding = new Thickness(4, 1, 4, 1),
-                Margin = new Thickness(0, 0, 3, 3),
-                FontSize = 11.5,
-                Style = tokenStyle,
-                Tag = tok.Index,
-            };
-            btn.Click += (_, _) =>
-            {
-                var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-                DeepReadTokenPicked?.Invoke(tok.Index, shift);
-            };
-            DeepReadTokensPanel.Children.Add(btn);
+                var button = new Button
+                {
+                    Content = token.Text, Tag = token.Index, Focusable = false, IsTabStop = false,
+                };
+                button.Click += (_, _) => DeepReadTokenPicked?.Invoke(token.Index, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+                DeepReadTokensPanel.Children.Add(button);
+            }
         }
+        var active = ChipStyle(true);
+        var inactive = ChipStyle(false);
+        foreach (Button button in DeepReadTokensPanel.Children)
+            button.Style = controller.IsTokenSelected((int)button.Tag) ? active : inactive;
 
         DeepReadPickHint.Visibility = controller.Stage == DeepReadStage.PickingTarget ? Visibility.Visible : Visibility.Collapsed;
         DeepReadPreviewBox.Visibility = controller.PendingSpan is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -580,9 +590,10 @@ public partial class PopupWindow : Window, IPopupSurface
         {
             RenderDeepReadPreviewSentence(span, controller.Result, controller.ActiveEvidenceIndex);
             DeepReadScopeHint.Text = Loc.T("DeepRead_ConfirmHint", span.Target);
-            DeepReadConfirmButton.Visibility = controller.Stage is DeepReadStage.PreviewReady or DeepReadStage.Failed
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            DeepReadScopeHint.Visibility = controller.Stage is DeepReadStage.PreviewReady or DeepReadStage.Failed
+                ? Visibility.Visible : Visibility.Collapsed;
+            DeepReadConfirmButton.Visibility = controller.Stage == DeepReadStage.PreviewReady
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         if (controller.Stage == DeepReadStage.InvalidTarget)
@@ -610,16 +621,14 @@ public partial class PopupWindow : Window, IPopupSurface
                 var chip = new Button
                 {
                     Content = ev.Phrase,
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Margin = new Thickness(0, 0, 4, 3),
-                    FontSize = 11,
-                    Style = tokenStyle,
-                    FontWeight = controller.ActiveEvidenceIndex == idx ? FontWeights.SemiBold : FontWeights.Normal,
+                    Focusable = false,
+                    IsTabStop = false,
+                    Style = controller.ActiveEvidenceIndex == idx ? active : inactive,
                 };
                 chip.Click += (_, _) => DeepReadEvidenceClicked?.Invoke(idx);
                 DeepReadEvidencePanel.Children.Add(chip);
             }
-            DeepReadSaveButton.Visibility = VocabularyActions is not null ? Visibility.Visible : Visibility.Collapsed;
+            RefreshDeepReadSave(res);
             RaiseLiveRegionChanged(DeepReadMeaningText);
         }
         else if (controller.Stage == DeepReadStage.Failed && controller.LastError is { } err)
@@ -629,12 +638,28 @@ public partial class PopupWindow : Window, IPopupSurface
             RaiseLiveRegionChanged(DeepReadErrorText);
         }
 
-        if (controller.Stage == DeepReadStage.PreviewReady)
-            DeepReadConfirmButton.BringIntoView();
-        else if (controller.Stage == DeepReadStage.Explained && DeepReadSaveButton.Visibility == Visibility.Visible)
-            DeepReadSaveButton.BringIntoView();
-        else if (controller.Stage == DeepReadStage.Failed)
-            DeepReadRetryButton.BringIntoView();
+        var stage = controller.Stage;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (DeepReadPanel.Visibility != Visibility.Visible) return;
+            DeepReadScroll.UpdateLayout();
+            if (stage == DeepReadStage.PreviewReady)
+                DeepReadConfirmButton.BringIntoView();
+            else if (stage == DeepReadStage.Explained)
+            {
+                if (DeepReadPreviewBox.Visibility == Visibility.Visible)
+                {
+                    var y = DeepReadPreviewBox.TranslatePoint(new Point(0, 0), DeepReadContentStack).Y;
+                    DeepReadScroll.ScrollToVerticalOffset(Math.Max(0, y - 2));
+                }
+                else
+                {
+                    DeepReadScroll.ScrollToEnd();
+                }
+            }
+            else if (stage == DeepReadStage.Failed)
+                DeepReadRetryButton.BringIntoView();
+        }));
     }
 
     private void RenderDeepReadPreviewSentence(ContextTargetSpan span, ContextExplainResult? result, int? activeEvidenceIdx)
@@ -653,7 +678,6 @@ public partial class PopupWindow : Window, IPopupSurface
         }
 
         var pts = cuts.ToArray();
-        var accent = TryFindResource("Popup.Accent") as Brush;
         for (var i = 0; i + 1 < pts.Length; i++)
         {
             var a = pts[i];
@@ -661,11 +685,8 @@ public partial class PopupWindow : Window, IPopupSurface
             var run = new Run(s[a..b]);
             if (a >= span.Start && b <= span.End)
                 run.FontWeight = FontWeights.Bold;
-            if (highlight is not null && a >= highlight.Start && b <= highlight.End && accent is not null)
-            {
-                run.Foreground = accent;
-                run.TextDecorations = TextDecorations.Underline;
-            }
+            if (highlight is not null && a >= highlight.Start && b <= highlight.End)
+                run.SetResourceReference(FrameworkContentElement.StyleProperty, "ClueRun");
             DeepReadPreviewText.Inlines.Add(run);
         }
     }

@@ -31,6 +31,8 @@
   <SolidColorBrush x:Key="Ui.AccentHover" Color="#B2562F" />
   <SolidColorBrush x:Key="Ui.AccentHoverText" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Ui.Control" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Ui.ClueBackground" Color="#F5E6DE" />
+  <SolidColorBrush x:Key="Ui.ClueForeground" Color="#873E22" />
   <SolidColorBrush x:Key="Ui.Success" Color="#3E7A4C" />
   <SolidColorBrush x:Key="Ui.Error" Color="#A63D2F" />
 </ResourceDictionary>

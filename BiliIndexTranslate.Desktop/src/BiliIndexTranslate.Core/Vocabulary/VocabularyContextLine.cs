@@ -11,34 +11,50 @@ public sealed record VocabularyContextSegment(string Text, bool Bold, bool Highl
 public sealed record VocabularyContextLine(string Text, IReadOnlyList<VocabularyContextSegment> Segments)
 {
     public static VocabularyContextLine For(VocabularyContext context)
+        => Split(context.Text ?? string.Empty, context.Start, context.End, context.Evidence ?? [], cloze: false);
+
+    /// <summary>Mark clues in the original sentence before replacing the target with a single bold blank.</summary>
+    public static VocabularyContextLine ForReview(ContextReviewQuestion question, bool revealed)
     {
-        var text = context.Text ?? string.Empty;
+        if (question.Mode == ContextReviewMode.LegacyFlip)
+            return new(question.PromptText, [new(question.PromptText, Bold: false, Highlight: false)]);
+
+        return Split(question.Sentence, question.Start, question.End, revealed ? question.Evidence : [],
+            question.Mode == ContextReviewMode.Cloze);
+    }
+
+    private static VocabularyContextLine Split(string text, int start, int end, IReadOnlyList<string> evidence, bool cloze)
+    {
+        bool ValidRange(int a, int b) => a >= 0 && a < b && b <= text.Length
+            && !VocabularyContext.SplitsSurrogatePair(text, a) && !VocabularyContext.SplitsSurrogatePair(text, b);
+
         var marks = new List<(int Start, int End)>();
-        foreach (var phrase in context.Evidence ?? [])
+        foreach (var phrase in evidence)
         {
             if (string.IsNullOrEmpty(phrase)) continue;
             var at = text.IndexOf(phrase, StringComparison.Ordinal);
-            if (at >= 0) marks.Add((at, at + phrase.Length));
+            if (ValidRange(at, at + phrase.Length)) marks.Add((at, at + phrase.Length));
         }
-        var hasBold = context.Start >= 0
-                      && context.Start < context.End
-                      && context.End <= text.Length
-                      && !VocabularyContext.SplitsSurrogatePair(text, context.Start)
-                      && !VocabularyContext.SplitsSurrogatePair(text, context.End);
-
+        var hasTarget = ValidRange(start, end);
         var cuts = new SortedSet<int> { 0, text.Length };
         foreach (var (a, b) in marks) { cuts.Add(a); cuts.Add(b); }
-        if (hasBold) { cuts.Add(context.Start); cuts.Add(context.End); }
+        if (hasTarget) { cuts.Add(start); cuts.Add(end); }
 
         var points = cuts.ToArray();
         var segments = new List<VocabularyContextSegment>();
         for (var i = 0; i + 1 < points.Length; i++)
         {
             int a = points[i], b = points[i + 1];
-            var bold = hasBold && a >= context.Start && b <= context.End;
+            var target = hasTarget && a >= start && b <= end;
+            if (cloze && target)
+            {
+                if (a == start) segments.Add(new(ContextReviewPlanner.ClozeBlank, Bold: true, Highlight: false));
+                continue;
+            }
             var highlight = marks.Any(m => a >= m.Start && b <= m.End);
-            segments.Add(new VocabularyContextSegment(text[a..b], bold, highlight));
+            segments.Add(new VocabularyContextSegment(text[a..b], target, highlight));
         }
-        return new VocabularyContextLine(text, segments);
+        var display = cloze && hasTarget ? ContextReviewPlanner.FormatCloze(text, start, end) : text;
+        return new VocabularyContextLine(display, segments);
     }
 }

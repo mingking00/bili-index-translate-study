@@ -79,6 +79,20 @@ public sealed class DiagnosticsLog
         return sb.ToString();
     }
 
+    /// <summary>Filters displayed lines in snapshot order. Reports always use the full, unfiltered view.</summary>
+    public string Render(string? filter)
+    {
+        var text = Render();
+        var query = filter?.Trim();
+        if (string.IsNullOrEmpty(query)) return text;
+
+        using var reader = new StringReader(text);
+        var matches = new StringBuilder();
+        while (reader.ReadLine() is { } line)
+            if (line.Contains(query, StringComparison.OrdinalIgnoreCase)) matches.AppendLine(line);
+        return matches.ToString();
+    }
+
     /// <summary>Stable, non-reversible fingerprint for correlating log lines about the same text.</summary>
     public static string Fingerprint(string text)
     {
