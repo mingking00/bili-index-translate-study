@@ -9,6 +9,7 @@
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
   <Window.Resources>
     <Style TargetType="TextBox" BasedOn="{StaticResource UiTextBox}" />
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
 
     <Style x:Key="ReviewCount" TargetType="TextBlock">
       <Setter Property="FontSize" Value="24" />
@@ -19,6 +20,37 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+    </Style>
+
+    <Style x:Key="MasteryPill" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+      <Setter Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Popup.Border}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Margin" Value="0,0,6,4" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="13" Padding="10,3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Popup.Hover}" />
+          <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+        </Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <!-- Rows: no system highlight colours (they ignore the app theme); the selection uses the accent brushes. -->
@@ -47,17 +79,14 @@
   <DockPanel Margin="14">
     <!-- Bottom: actions and status -->
     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-      <DockPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+      <WrapPanel HorizontalAlignment="Right">
           <Button x:Name="ReviewStartButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Start}" ToolTip="{loc:Tr Review_StartTip}" AutomationProperties.Name="{loc:Tr Review_Start}" Click="OnReviewStart" Margin="0,0,6,0" />
           <Button x:Name="DeleteButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Delete}" Click="OnDelete" Margin="0,0,6,0" />
           <Button x:Name="ClearButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Clear}" Click="OnClear" Margin="0,0,6,0" />
           <Button x:Name="ImportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupImport}" Click="OnImportBackup" Margin="0,0,6,0" />
           <Button x:Name="ExportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupExport}" Click="OnExportBackup" Margin="0,0,6,0" />
           <Button x:Name="ExportButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Vocab_Export}" Click="OnExport" />
-        </StackPanel>
-        <TextBlock x:Name="CountText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
-      </DockPanel>
+      </WrapPanel>
       <TextBlock x:Name="StatusText" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" MinHeight="16"
                  Foreground="{DynamicResource Ui.TextSecondary}" />
     </StackPanel>
@@ -65,8 +94,16 @@
     <!-- Top: search and read-only notice -->
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
       <TextBlock DockPanel.Dock="Left" Text="{loc:Tr Vocab_Search}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
+      <TextBlock x:Name="CountText" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                 Foreground="{DynamicResource Ui.TextSecondary}" />
       <TextBox x:Name="SearchBox" AutomationProperties.Name="{loc:Tr Vocab_Search}" TextChanged="OnSearchChanged" />
     </DockPanel>
+    <WrapPanel x:Name="MasteryBar" DockPanel.Dock="Top" Margin="0,0,0,5">
+      <RadioButton x:Name="MasteryAll" Style="{StaticResource MasteryPill}" IsChecked="True" />
+      <RadioButton x:Name="MasteryNeedsPractice" Style="{StaticResource MasteryPill}" />
+      <RadioButton x:Name="MasteryUnpracticed" Style="{StaticResource MasteryPill}" />
+      <RadioButton x:Name="MasteryMastered" Style="{StaticResource MasteryPill}" />
+    </WrapPanel>
     <TextBlock x:Name="ReadOnlyNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Vocab_ReadOnlyNotice}" />
     <TextBlock x:Name="SetAsideNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"

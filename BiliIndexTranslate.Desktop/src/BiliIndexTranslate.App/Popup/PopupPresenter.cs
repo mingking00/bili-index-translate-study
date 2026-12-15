@@ -87,8 +87,11 @@ internal sealed class PopupPresenter : IDisposable
     private void OnVocabularyChanged()
     {
         if (!_dispatcher.CheckAccess()) { _dispatcher.BeginInvoke(OnVocabularyChanged); return; }
-        _window?.RefreshVocabularyStar();
-        foreach (var p in _pinned) p.RefreshVocabularyStar();
+        foreach (var card in AllSurfaces().OfType<PopupWindow>())
+        {
+            card.RefreshVocabularyStar();
+            card.RefreshEcho();
+        }
         _studyWindow?.RefreshVocabularyStar();
         if (_deepRead.Result is { } result) _deepReadOwner?.RefreshDeepReadSave(result);
     }
@@ -283,6 +286,7 @@ internal sealed class PopupPresenter : IDisposable
         _lastSide = null;
         _lastWindowRect = null;
         if (_window.IsVisible) _window.Hide();
+        _window.ClearEcho();
         _window.ClearTransientMessages();
         _window.ResetOpacity();
         PublishRects();

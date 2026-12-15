@@ -292,6 +292,14 @@
             </DockPanel>
             <TextBlock x:Name="SnipHotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SnipHelp}" Margin="0,0,0,8" />
 
+            <CheckBox x:Name="QuickTranslateHotkeyEnabledBox" Content="{loc:Tr Settings_QuickEnable}" />
+            <DockPanel Margin="0,2,0,6">
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_QuickShortcut}" Width="120" />
+              <TextBox x:Name="QuickTranslateHotkeyBox" Width="140" HorizontalAlignment="Left"
+                       AutomationProperties.Name="{loc:Tr Settings_QuickShortcut}" />
+            </DockPanel>
+            <TextBlock x:Name="QuickTranslateHotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_QuickHelp}" Margin="0,0,0,8" />
+
             <CheckBox x:Name="HotkeyEnabledBox" Content="{loc:Tr Settings_HotkeyEnable}" />
             <DockPanel>
               <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextShortcut}" Width="120" />

@@ -123,12 +123,18 @@ public class SettingsRedactorTests
     [Fact]
     public void Verbatim_fields_are_copied_with_camel_case_names_and_enum_names()
     {
-        var s = new AppSettings { Theme = ThemePreference.Dark, VisionMode = VisionMode.Local, Hotkey = "Alt+W", StabilizationDelayMs = 300 };
+        var s = new AppSettings
+        {
+            Theme = ThemePreference.Dark, VisionMode = VisionMode.Local, Hotkey = "Alt+W", StabilizationDelayMs = 300,
+            QuickTranslateHotkeyEnabled = false, QuickTranslateHotkey = "Ctrl+F7",
+        };
         s.ExcludedProcesses.Add("notepad");
         var j = Redact(s);
         Assert.Equal("Dark", j.GetProperty("theme").GetString());
         Assert.Equal("Local", j.GetProperty("visionMode").GetString());
         Assert.Equal("Alt+W", j.GetProperty("hotkey").GetString());
+        Assert.False(j.GetProperty("quickTranslateHotkeyEnabled").GetBoolean());
+        Assert.Equal("Ctrl+F7", j.GetProperty("quickTranslateHotkey").GetString());
         Assert.Equal(300, j.GetProperty("stabilizationDelayMs").GetInt32());
         Assert.Equal("notepad", j.GetProperty("excludedProcesses")[0].GetString());
         Assert.Equal(AppSettings.CurrentSchemaVersion, j.GetProperty("schemaVersion").GetInt32());

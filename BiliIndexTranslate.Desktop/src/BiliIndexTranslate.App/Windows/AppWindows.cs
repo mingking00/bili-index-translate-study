@@ -1,5 +1,6 @@
 using System.Text;
 using BiliIndexTranslate.App.Diagnostics;
+using BiliIndexTranslate.App.Input;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Onboarding;
@@ -28,7 +29,7 @@ internal sealed record AppStatus(
     int InFlight);
 
 /// <summary>
-/// The app's own windows: Settings, Diagnostics and Welcome (one of each at most). Opening a window that is already
+/// The app's own windows: one instance of each at most. Opening a window that is already
 /// open activates it. UI thread only.
 /// </summary>
 internal sealed class AppWindows
@@ -47,12 +48,15 @@ internal sealed class AppWindows
     private readonly VocabularyStore _vocabulary;
     private readonly SpeechPlayer _speech;
 
+    private QuickTranslateWindow? _quickTranslateWindow;
     private SettingsWindow? _settingsWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
     private VocabularyWindow? _vocabularyWindow;
+    private MiniReviewWindow? _miniReviewWindow;
     private WelcomeWindow? _welcomeWindow;
     private string? _hotkeyError;
     private string? _snipHotkeyError;
+    private string? _quickTranslateHotkeyError;
 
     /// <param name="settings">The current settings (read at each use).</param>
     /// <param name="settingsFilePath">Where the Settings window says the settings are stored.</param>
@@ -110,6 +114,25 @@ internal sealed class AppWindows
         _settingsWindow?.SetSnipHotkeyStatus(error);
     }
 
+    public void SetQuickTranslateHotkeyStatus(string? error)
+    {
+        _quickTranslateHotkeyError = error;
+        _settingsWindow?.SetQuickTranslateHotkeyStatus(error);
+    }
+
+    public void OpenQuickTranslate(PasteTarget beforeMenu, QuickTranslateAsync translate, Action onClipboardOnly)
+    {
+        var foreground = PasteTarget.Capture();
+        if (_quickTranslateWindow is null)
+        {
+            _quickTranslateWindow = new QuickTranslateWindow(_settings().TargetLanguage, _speech, translate, onClipboardOnly);
+            _quickTranslateWindow.Closed += (_, _) => _quickTranslateWindow = null;
+        }
+        _quickTranslateWindow.Open(beforeMenu.Handle != IntPtr.Zero ? beforeMenu : foreground);
+    }
+
+    public void RefreshQuickTranslateTarget() => _quickTranslateWindow?.SetDefaultTarget(_settings().TargetLanguage);
+
     public void ShowUpdateDownloaded(string version) => _settingsWindow?.ShowUpdateDownloaded(version);
 
     public void ShowUpdateDownloadFailed(string reason) => _settingsWindow?.ShowUpdateDownloadFailed(reason);
@@ -126,6 +149,7 @@ internal sealed class AppWindows
             new SettingsUpdateInfo(updates.IsInstalled, updates.CurrentVersionText, updates.CheckNowAsync));
         _settingsWindow.SetHotkeyStatus(_hotkeyError);
         _settingsWindow.SetSnipHotkeyStatus(_snipHotkeyError);
+        _settingsWindow.SetQuickTranslateHotkeyStatus(_quickTranslateHotkeyError);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -156,6 +180,19 @@ internal sealed class AppWindows
         _vocabularyWindow.Activate();
     }
 
+    public void OpenMiniReview()
+    {
+        if (_miniReviewWindow is not { IsLoaded: true })
+        {
+            _miniReviewWindow = new MiniReviewWindow(_vocabulary, _speech, OpenVocabulary);
+            _miniReviewWindow.Closed += (_, _) => _miniReviewWindow = null;
+            _miniReviewWindow.Show();
+        }
+        if (_miniReviewWindow.WindowState == System.Windows.WindowState.Minimized)
+            _miniReviewWindow.WindowState = System.Windows.WindowState.Normal;
+        _miniReviewWindow.Activate();
+    }
+
     public void OpenWelcome(bool force)
     {
         if (_welcomeWindow is { IsLoaded: true })
@@ -179,7 +216,7 @@ internal sealed class AppWindows
     /// <summary>Closes whichever of the windows is open (app shutdown).</summary>
     public void CloseAll()
     {
-        try { _settingsWindow?.Close(); _diagnosticsWindow?.Close(); _vocabularyWindow?.Close(); _welcomeWindow?.Close(); } catch (Exception) { }
+        try { _quickTranslateWindow?.Close(); _settingsWindow?.Close(); _diagnosticsWindow?.Close(); _vocabularyWindow?.Close(); _miniReviewWindow?.Close(); _welcomeWindow?.Close(); } catch (Exception) { }
     }
 
     private string DiagnosticsHeader()

@@ -18,8 +18,7 @@ internal static class ClipboardFallback
     {
         var previous = ReadText();
         var before = NativeMethods.GetClipboardSequenceNumber();
-        var sent = SendCtrlC();
-        if (sent == 0) return null;
+        if (!SendCtrlKey(NativeMethods.VK_C)) return null;
 
         var deadline = Environment.TickCount64 + timeoutMs;
         while (Environment.TickCount64 < deadline)
@@ -92,18 +91,36 @@ internal static class ClipboardFallback
         return false;
     }
 
-    private static uint SendCtrlC()
+    // Only paste after an explicit user action, to the same external window and process.
+    // Foreground activation across input queues can finish asynchronously.
+    public static async Task<bool> TryPasteAsync(PasteTarget target, uint clipboardSequence)
     {
-        // Release Alt/Shift/Win if the hotkey still holds them so the target sees a clean Ctrl+C.
+        if (clipboardSequence == 0 || !target.IsValid || !NativeMethods.SetForegroundWindow(target.Handle)) return false;
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            if (NativeMethods.GetForegroundWindow() == target.Handle)
+            {
+                if (!target.IsValid || NativeMethods.GetClipboardSequenceNumber() != clipboardSequence) return false;
+                return SendCtrlKey(NativeMethods.VK_V, target.Handle);
+            }
+            await Task.Delay(15);
+        }
+        return false;
+    }
+
+    private static bool SendCtrlKey(ushort key, IntPtr requiredForeground = default)
+    {
+        // Release Alt/Shift/Win if the hotkey still holds them so the target sees a clean shortcut.
         var inputs = new List<INPUT>();
         foreach (var mod in new ushort[] { NativeMethods.VK_MENU, NativeMethods.VK_SHIFT, NativeMethods.VK_LWIN, NativeMethods.VK_RWIN })
             if (NativeMethods.IsKeyDown(mod)) inputs.Add(Key(mod, up: true));
         inputs.Add(Key(NativeMethods.VK_CONTROL, up: false));
-        inputs.Add(Key(NativeMethods.VK_C, up: false));
-        inputs.Add(Key(NativeMethods.VK_C, up: true));
+        inputs.Add(Key(key, up: false));
+        inputs.Add(Key(key, up: true));
         inputs.Add(Key(NativeMethods.VK_CONTROL, up: true));
         var arr = inputs.ToArray();
-        return NativeMethods.SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
+        if (requiredForeground != IntPtr.Zero && NativeMethods.GetForegroundWindow() != requiredForeground) return false;
+        return NativeMethods.SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>()) == arr.Length;
     }
 
     private static INPUT Key(ushort vk, bool up) => new()
@@ -111,4 +128,18 @@ internal static class ClipboardFallback
         type = NativeMethods.INPUT_KEYBOARD,
         u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? NativeMethods.KEYEVENTF_KEYUP : 0, dwExtraInfo = OwnInput.Marker } },
     };
+}
+
+internal readonly record struct PasteTarget(IntPtr Handle, int ProcessId)
+{
+    public static PasteTarget Capture()
+    {
+        var hwnd = NativeMethods.GetForegroundWindow();
+        var pid = NativeMethods.ProcessIdOf(hwnd);
+        return pid == 0 || pid == Environment.ProcessId ? default : new PasteTarget(hwnd, pid);
+    }
+
+    public bool IsValid => Handle != IntPtr.Zero && ProcessId != 0 && ProcessId != Environment.ProcessId
+        && NativeMethods.IsWindow(Handle) && NativeMethods.IsWindowVisible(Handle) && !NativeMethods.IsIconic(Handle)
+        && NativeMethods.ProcessIdOf(Handle) == ProcessId;
 }

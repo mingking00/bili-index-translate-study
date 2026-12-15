@@ -86,7 +86,10 @@ public sealed class AppSettings
     [JsonIgnore]
     public string ApiKey { get; set; } = DefaultApiKey;
 
-    // Fallback & Vision Snip shortcuts
+    // Global shortcuts
+    public const string DefaultQuickTranslateHotkey = "Alt+Shift+Q";
+    public bool QuickTranslateHotkeyEnabled { get; set; } = true;
+    public string QuickTranslateHotkey { get; set; } = DefaultQuickTranslateHotkey;
     public bool HotkeyEnabled { get; set; } = true;
     public string Hotkey { get; set; } = "Alt+Q";
     public bool SnipHotkeyEnabled { get; set; } = true;
@@ -157,6 +160,7 @@ public sealed class AppSettings
             : (GlossaryText.Length > 64000 ? GlossaryText[..64000] : GlossaryText).Replace("\r\n", "\n").Trim();
         // The built-in key belongs to the default service; a DeepLX or custom endpoint that needs no token gets no key at all.
         if (string.IsNullOrWhiteSpace(ApiKey)) ApiKey = ApiFormat == ApiFormat.OpenAi ? DefaultApiKey : string.Empty;
+        QuickTranslateHotkey = string.IsNullOrWhiteSpace(QuickTranslateHotkey) ? DefaultQuickTranslateHotkey : QuickTranslateHotkey.Trim();
         Hotkey = string.IsNullOrWhiteSpace(Hotkey) ? "Alt+Q" : Hotkey.Trim();
         SnipHotkey = string.IsNullOrWhiteSpace(SnipHotkey) ? "Alt+Shift+S" : SnipHotkey.Trim();
 

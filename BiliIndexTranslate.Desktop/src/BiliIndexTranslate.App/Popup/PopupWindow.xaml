@@ -64,6 +64,7 @@
           <RowDefinition Height="Auto" />  <!-- original text -->
           <RowDefinition Height="Auto" />  <!-- footer -->
           <RowDefinition Height="Auto" />  <!-- speech / action notice -->
+          <RowDefinition Height="Auto" />  <!-- familiar words -->
           <RowDefinition Height="Auto" />  <!-- R1 deep-read inline panel -->
         </Grid.RowDefinitions>
 
@@ -154,7 +155,7 @@
             <Button x:Name="CopyButton" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{loc:Tr Popup_Copy}" Click="OnCopyClick" AutomationProperties.Name="{loc:Tr Popup_Copy}" />
             <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="{loc:Tr Popup_Pin}" Click="OnPinClick" AutomationProperties.Name="{loc:Tr Popup_PinAria}" />
             <Button x:Name="SaveWordButton" Style="{StaticResource IconButton}" Content="&#xE734;" Visibility="Collapsed" ToolTip="{loc:Tr Vocab_Add}" Click="OnSaveWordClick" AutomationProperties.Name="{loc:Tr Vocab_Add}" />
-            <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{loc:Tr Popup_Close}" Click="OnCloseClick" AutomationProperties.Name="{loc:Tr Common_Close}" />
+            <Button x:Name="CloseButton" Focusable="False" IsTabStop="False" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{loc:Tr Popup_Close}" Click="OnCloseClick" AutomationProperties.Name="{loc:Tr Common_Close}" />
           </StackPanel>
         </Grid>
 
@@ -179,8 +180,43 @@
           </Grid>
         </Border>
 
+        <ScrollViewer x:Name="EchoScroll" Grid.Row="5" Style="{StaticResource ThinScrollViewer}" Visibility="Collapsed"
+                      Focusable="False" IsTabStop="False" SizeChanged="OnEchoSizeChanged">
+          <Border BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0" Margin="0,5,0,0" Padding="0,6,0,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock Text="{loc:Tr Echo_Label}" Foreground="{DynamicResource Popup.Accent}" FontWeight="SemiBold"
+                           FontFamily="{StaticResource Ui.FontFamily}" FontSize="11.5" Margin="0,3,9,0" />
+                <WrapPanel x:Name="EchoPills" />
+              </DockPanel>
+              <Border x:Name="EchoPreview" Visibility="Collapsed" Background="{DynamicResource Popup.SurfaceAlt}" CornerRadius="5"
+                      BorderBrush="{DynamicResource Popup.Accent}" BorderThickness="2.5,0,0,0" Margin="0,2,0,2" Padding="10,6">
+                <StackPanel>
+                  <DockPanel>
+                    <Button x:Name="EchoCloseButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;"
+                            Focusable="False" IsTabStop="False" ToolTip="{loc:Tr Common_Close}" AutomationProperties.Name="{loc:Tr Common_Close}"
+                            Click="OnEchoClose" />
+                    <Button x:Name="EchoSenseButton" DockPanel.Dock="Right" Style="{StaticResource DeepReadChip}" Margin="6,0"
+                            Focusable="False" IsTabStop="False" Click="OnEchoNextSense" />
+                    <TextBlock x:Name="EchoTerm" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Popup.Text}" TextWrapping="Wrap" />
+                  </DockPanel>
+                  <TextBlock x:Name="EchoMeaning" FontSize="13" LineHeight="19" TextWrapping="Wrap" Margin="0,1,0,5"
+                             Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+                  <WrapPanel>
+                    <TextBlock x:Name="EchoCounts" VerticalAlignment="Center" Margin="0,0,9,0" FontSize="11.5"
+                               Foreground="{DynamicResource Popup.TextSecondary}" FontFamily="{StaticResource Ui.FontFamily}" />
+                    <Button x:Name="EchoAddButton" Style="{StaticResource DeepReadActiveChip}" Content="{loc:Tr Echo_AddSentence}"
+                            Focusable="False" IsTabStop="False" Margin="0" Click="OnEchoAddSentence" AutomationProperties.Name="{loc:Tr Echo_AddSentence}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
+
         <!-- R1 Deep Read: local target picking, single-sentence send confirmation, meaning and evidence clues -->
-        <Border x:Name="DeepReadPanel" Grid.Row="5" Visibility="Collapsed"
+        <Border x:Name="DeepReadPanel" Grid.Row="6" Visibility="Collapsed"
                 BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0"
                 Margin="0,8,0,0" Padding="0,8,0,2">
           <Grid>
@@ -198,7 +234,7 @@
                          FontFamily="{StaticResource Ui.FontFamily}" FontSize="11" FontWeight="SemiBold"
                          Foreground="{DynamicResource Popup.TextSecondary}" VerticalAlignment="Center"
                          TextWrapping="Wrap" />
-              <Button x:Name="DeepReadCloseButton" Grid.Column="1" Style="{StaticResource TextActionButton}"
+              <Button x:Name="DeepReadCloseButton" Focusable="False" IsTabStop="False" Grid.Column="1" Style="{StaticResource TextActionButton}"
                       Padding="6,1" Margin="6,0,0,0" FontSize="11" Content="{loc:Tr DeepRead_Close}"
                       AutomationProperties.Name="{loc:Tr DeepRead_Close}" Click="OnDeepReadCloseClick" />
             </Grid>

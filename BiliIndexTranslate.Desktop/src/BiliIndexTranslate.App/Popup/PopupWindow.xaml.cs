@@ -136,6 +136,7 @@ public partial class PopupWindow : Window, IPopupSurface
     {
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
+        ClearEcho();
         _layout = ReadingLayoutClassifier.Classify(snapshot.Text, null);
         SelectionBar.Visibility = Visibility.Collapsed;
         LoadingPanel.Visibility = Visibility.Visible;
@@ -166,6 +167,8 @@ public partial class PopupWindow : Window, IPopupSurface
         var hasSource = !string.IsNullOrWhiteSpace(snapshot.Text);
         CurrentSource = hasSource ? snapshot.Text : null;
         CurrentTranslation = partial ? null : translation;
+        ClearEcho();
+        if (!partial && hasSource) RefreshEcho();
         _layout = ReadingLayoutClassifier.Classify(hasSource ? snapshot.Text : translation, translation);
         TranslationText.Text = translation;
         // The element's UIA Name is the translation itself (what a screen reader reads); the label "Translation" is its HelpText (XAML).
@@ -218,6 +221,7 @@ public partial class PopupWindow : Window, IPopupSurface
         StopLoadingPulse();
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
+        ClearEcho();
         _layout = ReadingLayout.Paragraph;
         ErrorTitle.Text = error.Kind switch
         {
@@ -311,18 +315,27 @@ public partial class PopupWindow : Window, IPopupSurface
         ApplyBodyHeightBudget();
     }
 
+    private void OnEchoSizeChanged(object sender, SizeChangedEventArgs e) => ApplyBodyHeightBudget();
+
     private void ApplyBodyHeightBudget()
     {
+        var remaining = _maxBodyHeight;
+        if (EchoScroll.Visibility == Visibility.Visible)
+        {
+            var reserve = DeepReadPanel.Visibility == Visibility.Visible ? 130 : 48;
+            EchoScroll.MaxHeight = Math.Clamp(_maxBodyHeight - reserve, 48, 195);
+            remaining = Math.Max(48, remaining - EchoScroll.ActualHeight);
+        }
         if (DeepReadPanel.Visibility == Visibility.Visible)
         {
-            var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(_maxBodyHeight);
+            var (translationMax, deepReadMax, tokensMax) = PopupPlacer.SplitDeepReadBodyHeights(remaining);
             BodyScroll.MaxHeight = translationMax;
             DeepReadScroll.MaxHeight = deepReadMax;
             DeepReadTokensScroll.MaxHeight = tokensMax;
         }
         else
         {
-            BodyScroll.MaxHeight = _maxBodyHeight;
+            BodyScroll.MaxHeight = remaining;
         }
     }
 
@@ -353,6 +366,11 @@ public partial class PopupWindow : Window, IPopupSurface
     public void ScrollBy(int wheelDelta)
     {
         var lines = -wheelDelta / 120.0 * 3;
+        if (EchoScroll.IsMouseOver && EchoScroll.ScrollableHeight > 0)
+        {
+            EchoScroll.ScrollToVerticalOffset(EchoScroll.VerticalOffset + lines * 20);
+            return;
+        }
         if (DeepReadPanel.Visibility == Visibility.Visible)
         {
             if (DeepReadTokensScroll.IsMouseOver && DeepReadTokensScroll.ScrollableHeight > 0)
@@ -371,6 +389,7 @@ public partial class PopupWindow : Window, IPopupSurface
     }
 
     public bool CanScroll =>
+        (EchoScroll.Visibility == Visibility.Visible && EchoScroll.ScrollableHeight > 0) ||
         (BodyScroll.Visibility == Visibility.Visible && BodyScroll.ScrollableHeight > 0) ||
         (DeepReadPanel.Visibility == Visibility.Visible && (DeepReadScroll.ScrollableHeight > 0 || DeepReadTokensScroll.ScrollableHeight > 0));
 

@@ -7,10 +7,7 @@ using BiliIndexTranslate.Core.Vocabulary;
 namespace BiliIndexTranslate.App.Vocabulary;
 
 /// <summary>
-/// What the two cards' stars do: build the entry from the original text and translation (or the study card) the card window
-/// holds, toggle it in the <see cref="VocabularyStore"/> and say what happened in the interface language. Nothing is ever saved
-/// except through <see cref="ToggleSentence"/>, <see cref="AddWord"/>, <see cref="AddSense"/> and <see cref="RemoveSense"/>, which
-/// only a click on a star or on a row of its menu calls.
+/// Local vocabulary operations shared by the reading and study cards. Only explicit user actions write to the book.
 /// </summary>
 internal sealed class VocabularyCardActions
 {
@@ -68,8 +65,16 @@ internal sealed class VocabularyCardActions
     public string SaveContextExplainNewSense(ContextExplainResult explain)
         => Message(_store.AddSense(VocabularyEntry.ForContextExplain(explain, TargetCode), VocabularyEntry.ContextFromExplain(explain)).Result);
 
+    public IReadOnlyList<FamiliarWordMatch> FamiliarWords(string source)
+        => FamiliarWordMatcher.Match(source, _store.Entries);
+
+    public bool CanAddContext => !_store.IsReadOnly;
+
+    public string AddContextToSense(string entryId, VocabularyContext context)
+        => Message(_store.AddContext(entryId, context));
+
     public string AddContextToSense(string entryId, ContextExplainResult explain)
-        => Message(_store.AddContext(entryId, VocabularyEntry.ContextFromExplain(explain)));
+        => AddContextToSense(entryId, VocabularyEntry.ContextFromExplain(explain));
 
     public string Message(VocabularyContextResult result) => result switch
     {

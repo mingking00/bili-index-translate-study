@@ -85,6 +85,13 @@ public partial class SettingsWindow : Window
         SnipHotkeyStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Ui.TextSecondary" : "Ui.Error");
     }
 
+    public void SetQuickTranslateHotkeyStatus(string? error)
+    {
+        if (error is null) Loc.Bind(QuickTranslateHotkeyStatus, TextBlock.TextProperty, "Settings_QuickHelp");
+        else QuickTranslateHotkeyStatus.Text = error;
+        QuickTranslateHotkeyStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Ui.TextSecondary" : "Ui.Error");
+    }
+
     private void Populate(AppSettings s)
     {
         AutoTranslateBox.IsChecked = s.AutoTranslate;
@@ -125,6 +132,8 @@ public partial class SettingsWindow : Window
 
         SnipHotkeyEnabledBox.IsChecked = s.SnipHotkeyEnabled;
         SnipHotkeyBox.Text = s.SnipHotkey;
+        QuickTranslateHotkeyEnabledBox.IsChecked = s.QuickTranslateHotkeyEnabled;
+        QuickTranslateHotkeyBox.Text = s.QuickTranslateHotkey;
         HotkeyEnabledBox.IsChecked = s.HotkeyEnabled;
         HotkeyBox.Text = s.Hotkey;
 
@@ -265,6 +274,8 @@ public partial class SettingsWindow : Window
 
         s.SnipHotkeyEnabled = SnipHotkeyEnabledBox.IsChecked == true;
         s.SnipHotkey = SnipHotkeyBox.Text.Trim();
+        s.QuickTranslateHotkeyEnabled = QuickTranslateHotkeyEnabledBox.IsChecked == true;
+        s.QuickTranslateHotkey = QuickTranslateHotkeyBox.Text.Trim();
         s.HotkeyEnabled = HotkeyEnabledBox.IsChecked == true;
         s.Hotkey = HotkeyBox.Text.Trim();
         s.StabilizationDelayMs = (int)DelaySlider.Value;
@@ -294,6 +305,11 @@ public partial class SettingsWindow : Window
         if (s.SnipHotkeyEnabled && !HotkeyParser.TryParse(s.SnipHotkey, out _)) { error = Loc.T("Settings_SnipShortcutInvalid"); return null; }
         if (s.HotkeyEnabled && !HotkeyParser.TryParse(s.Hotkey, out _)) { error = Loc.T("Settings_ShortcutInvalid"); return null; }
         s.Normalize();
+        if (s.QuickTranslateHotkeyEnabled && !HotkeyParser.TryParse(s.QuickTranslateHotkey, out _))
+        {
+            error = Loc.T("Settings_QuickShortcutInvalid");
+            return null;
+        }
         return s;
     }
 

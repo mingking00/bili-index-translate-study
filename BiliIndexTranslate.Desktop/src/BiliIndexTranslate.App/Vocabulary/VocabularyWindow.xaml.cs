@@ -1,10 +1,10 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
 using BiliIndexTranslate.App.Localization;
@@ -53,6 +53,8 @@ public partial class VocabularyWindow : Window
     private bool _importing;
     private bool _refreshing;
     private ContextReviewSession? _reviewSession;
+    private VocabularyMastery _mastery;
+    private bool IsFiltered => _mastery != VocabularyMastery.All || !string.IsNullOrWhiteSpace(SearchBox.Text);
 
     internal VocabularyWindow(VocabularyStore store, SpeechPlayer speech, DiagnosticsLog? log = null)
     {
@@ -60,6 +62,11 @@ public partial class VocabularyWindow : Window
         _store = store;
         _speech = speech;
         _log = log;
+        MasteryAll.Checked += (_, _) => SetMastery(VocabularyMastery.All);
+        MasteryNeedsPractice.Checked += (_, _) => SetMastery(VocabularyMastery.NeedsPractice);
+        MasteryUnpracticed.Checked += (_, _) => SetMastery(VocabularyMastery.Unpracticed);
+        MasteryMastered.Checked += (_, _) => SetMastery(VocabularyMastery.Mastered);
+        PropertyChangedEventManager.AddHandler(Loc.Instance, OnLanguageChanged, nameof(Loc.Language));
         EntryList.ItemsSource = _rows;
         EntryList.SelectionChanged += (_, _) =>
         {
@@ -85,6 +92,14 @@ public partial class VocabularyWindow : Window
         };
     }
 
+    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+
+    private void SetMastery(VocabularyMastery mastery)
+    {
+        _mastery = mastery;
+        Refresh();
+    }
+
     private void OnStoreChanged()
     {
         if (Dispatcher.CheckAccess()) Refresh();
@@ -95,8 +110,12 @@ public partial class VocabularyWindow : Window
     {
         var selected = EntryList.SelectedItems.OfType<VocabularyRow>().Select(r => r.Entry.Id).ToHashSet(StringComparer.Ordinal);
         var all = _store.Entries;
-        var query = SearchBox.Text;
-        var shown = VocabularyEntry.Filter(all, query);
+        var search = VocabularyEntry.Filter(all, SearchBox.Text);
+        var shown = VocabularyMasteryFilter.Filter(search, _mastery);
+        MasteryAll.Content = Loc.T("Vocab_MasteryAll", search.Count);
+        MasteryNeedsPractice.Content = Loc.T("Vocab_MasteryNeedsPractice", VocabularyMasteryFilter.Count(search, VocabularyMastery.NeedsPractice));
+        MasteryUnpracticed.Content = Loc.T("Vocab_MasteryUnpracticed", VocabularyMasteryFilter.Count(search, VocabularyMastery.Unpracticed));
+        MasteryMastered.Content = Loc.T("Vocab_MasteryMastered", VocabularyMasteryFilter.Count(search, VocabularyMastery.Mastered));
 
         _refreshing = true;
         try
@@ -107,12 +126,10 @@ public partial class VocabularyWindow : Window
         }
         finally { _refreshing = false; }
 
-        CountText.Text = string.IsNullOrWhiteSpace(query)
-            ? Loc.T("Vocab_Count", all.Count)
-            : Loc.T("Vocab_CountFiltered", shown.Count, all.Count);
-        var filtered = !string.IsNullOrWhiteSpace(query);
-        if (filtered) ExportButton.Content = Loc.T("Vocab_ExportFiltered");
-        else Loc.Bind(ExportButton, ContentControl.ContentProperty, "Vocab_Export");
+        CountText.Text = IsFiltered
+            ? Loc.T("Vocab_CountFiltered", shown.Count, all.Count)
+            : Loc.T("Vocab_Count", all.Count);
+        Loc.Bind(ExportButton, ContentControl.ContentProperty, IsFiltered ? "Vocab_ExportFiltered" : "Vocab_Export");
         EmptyText.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ReadOnlyNotice.Visibility = _store.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
         UpdateButtons();
@@ -125,7 +142,7 @@ public partial class VocabularyWindow : Window
         ReviewStartButton.IsEnabled = _store.Count > 0;
         DeleteButton.IsEnabled = !readOnly && EntryList.SelectedItems.Count > 0;
         ClearButton.IsEnabled = !readOnly && _store.Count > 0;
-        ExportButton.IsEnabled = !_exporting && _store.Count > 0 && (string.IsNullOrWhiteSpace(SearchBox.Text) || _rows.Count > 0);
+        ExportButton.IsEnabled = !_exporting && _rows.Count > 0;
         // A backup is the whole book as version 2: a book from a newer version is not backed up here (that would drop what the newer version added).
         ExportBackupButton.IsEnabled = !_exporting && _store.Count > 0 && !readOnly;
         ImportBackupButton.IsEnabled = !_exporting && !_importing && !readOnly;
@@ -188,29 +205,9 @@ public partial class VocabularyWindow : Window
         foreach (var line in d.Contexts)
         {
             var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
-            RenderSentence(block, line, review: false);
+            ReviewPresentation.RenderSentence(block, line, review: false);
             AutomationProperties.SetName(block, Loc.T("Vocab_DetailContexts") + ": " + line.Text);
             DetailContexts.Children.Add(block);
-        }
-    }
-
-    private static void RenderSentence(TextBlock block, VocabularyContextLine line, bool review)
-    {
-        block.Inlines.Clear();
-        foreach (var segment in line.Segments)
-        {
-            var run = new Run(segment.Text);
-            if (segment.Bold)
-            {
-                run.FontWeight = FontWeights.Bold;
-                if (review && !segment.Highlight)
-                {
-                    run.SetResourceReference(TextElement.BackgroundProperty, "Popup.AccentSoft");
-                    run.SetResourceReference(TextElement.ForegroundProperty, "Popup.Accent");
-                }
-            }
-            if (segment.Highlight) run.SetResourceReference(FrameworkContentElement.StyleProperty, "ClueRun");
-            block.Inlines.Add(run);
         }
     }
 
@@ -288,10 +285,10 @@ public partial class VocabularyWindow : Window
         if (_exporting) return;
         try
         {
-            // The whole book, or with a search text only what the list shows; newest first, taken here on the UI thread.
-            var filtered = !string.IsNullOrWhiteSpace(SearchBox.Text);
-            var entries = filtered ? VocabularyEntry.Filter(_store.Entries, SearchBox.Text) : _store.Entries;
-            if (entries.Count == 0) return;
+            // Snapshot exactly the rows on screen before opening the file dialog.
+            var filtered = IsFiltered;
+            var entries = _rows.Select(row => row.Entry).ToArray();
+            if (entries.Length == 0) return;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Title = Loc.T("Vocab_ExportTitle"),
@@ -308,8 +305,8 @@ public partial class VocabularyWindow : Window
             UpdateButtons();
             var target = dialog.FileName;
             await Task.Run(() => AnkiExport.WriteFile(target, entries));
-            _log?.Info("vocab", $"exported {entries.Count} entries to Anki text{(filtered ? " (filtered)" : string.Empty)}");
-            StatusText.Text = Loc.T(filtered ? "Vocab_ExportFilteredSaved" : "Vocab_ExportSaved", entries.Count, Path.GetFileName(target));
+            _log?.Info("vocab", $"exported {entries.Length} entries to Anki text{(filtered ? " (filtered)" : string.Empty)}");
+            StatusText.Text = Loc.T(filtered ? "Vocab_ExportFilteredSaved" : "Vocab_ExportSaved", entries.Length, Path.GetFileName(target));
         }
         catch (Exception ex)
         {
@@ -492,39 +489,13 @@ public partial class VocabularyWindow : Window
     {
         if (!ReviewPanel.IsVisible || _reviewSession is not { } session || SearchBox.IsKeyboardFocusWithin
             || Keyboard.FocusedElement is TextBoxBase || e.OriginalSource is TextBoxBase) return;
-        if (Keyboard.Modifiers != ModifierKeys.None && !(Keyboard.Modifiers == ModifierKeys.Shift && e.Key == Key.P)) return;
-
-        // Leave Space/Enter to the focused button. In particular, never turn a Skip into a reveal.
-        Action? command = e.Key switch
-        {
-            Key.Escape => CloseReview,
-            Key.R when session.IsFinished => StartReview,
-            Key.Enter when session.IsFinished &&
-                (Keyboard.FocusedElement is not ButtonBase || ReviewAnotherRoundButton.IsKeyboardFocusWithin) => StartReview,
-            _ when session.IsFinished => null,
-            Key.P => SpeakReview,
-            Key.S => SkipReview,
-            Key.Space or Key.Enter when !session.IsRevealed &&
-                (Keyboard.FocusedElement is not ButtonBase || ReviewRevealButton.IsKeyboardFocusWithin) => RevealReview,
-            Key.D1 or Key.NumPad1 or Key.R when session.IsRevealed => () => RateReview(remembered: true),
-            Key.D2 or Key.NumPad2 or Key.A when session.IsRevealed => () => RateReview(remembered: false),
-            _ => null,
-        };
-        if (command is null) return;
-        e.Handled = true;
-        if (!e.IsRepeat) command();
+        ReviewPresentation.HandleKey(e, session, ReviewRevealButton, ReviewAnotherRoundButton,
+            RevealReview, RateReview, SkipReview, SpeakReview, StartReview, CloseReview);
     }
 
     private void SpeakReview()
     {
-        if (_reviewSession?.CurrentQuestion is not { } q) return;
-        // A cloze must not give away the missing word before reveal.
-        var text = _reviewSession.IsRevealed && q.IsContextQuestion ? q.Sentence : q.PromptText;
-        var source = _store.Entries.FirstOrDefault(entry => entry.Id == q.EntryId)?.SourceLanguage;
-        var lang = SpeechLanguage.Guess(q.IsContextQuestion ? q.Sentence : text, source);
-        var result = _speech.TrySpeak(text, lang, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
-        ReviewSpeechNotice.Visibility = result == SpeakResult.Started ? Visibility.Collapsed : Visibility.Visible;
-        if (result != SpeakResult.Started) ReviewSpeechNotice.Text = SpeechMessages.For(result, lang);
+        if (_reviewSession is { } session) ReviewPresentation.Speak(session, _store, _speech, ReviewSpeechNotice);
     }
 
     private void RevealReview()
@@ -588,60 +559,17 @@ public partial class VocabularyWindow : Window
             return;
         }
 
-        Loc.Bind(ReviewModeText, TextBlock.TextProperty, q.Mode switch
-        {
-            ContextReviewMode.Meaning => "Review_ModeMeaning",
-            ContextReviewMode.Cloze => "Review_ModeCloze",
-            _ => "Review_ModeLegacy",
-        });
-        ReviewHeaderText.Text = Loc.T(q.IsContextQuestion ? "Review_Progress" : "Review_ProgressLegacy",
-            session.CurrentIndex + 1, session.TotalCount);
-        RenderSteps(session);
+        ReviewPresentation.RenderHeader(session, q, ReviewModeText, ReviewHeaderText, ReviewSteps);
         RenderQuestion(q, session.IsRevealed);
         ReviewScroll.ScrollToTop();
         ReviewRevealButton.Focus();
     }
 
-    private void RenderSteps(ContextReviewSession session)
-    {
-        ReviewSteps.Children.Clear();
-        for (var i = 0; i < session.TotalCount; i++)
-        {
-            var active = i == session.CurrentIndex;
-            var size = active ? 11 : 7;
-            var dot = new Border
-            {
-                Width = size, Height = size, CornerRadius = new CornerRadius(size / 2.0),
-                Margin = new Thickness(0, 0, 5, 0), BorderThickness = new Thickness(active ? 2 : 1),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            dot.SetResourceReference(Border.BorderBrushProperty,
-                active ? "Popup.Accent" : i < session.CurrentIndex ? "Ui.Success" : "Popup.Border");
-            if (i < session.CurrentIndex) dot.SetResourceReference(Border.BackgroundProperty, "Ui.Success");
-            ReviewSteps.Children.Add(dot);
-        }
-    }
-
     private void RenderQuestion(ContextReviewQuestion q, bool revealed)
     {
-        RenderSentence(ReviewPromptText, VocabularyContextLine.ForReview(q, revealed), review: true);
-        Loc.Bind(ReviewKeysText, TextBlock.TextProperty, revealed ? "Review_RateKeys" : "Review_RevealKeys");
+        ReviewPresentation.RenderQuestion(q, revealed, ReviewPromptText, ReviewKeysText, ReviewMeaningText, ReviewEvidenceText);
         ReviewAnswerPanel.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
         ReviewRevealButton.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
         ReviewRememberButton.Visibility = ReviewAgainButton.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
-        if (!revealed) return;
-
-        if (q.Mode == ContextReviewMode.Cloze)
-        {
-            var answer = string.IsNullOrEmpty(q.Surface) ? q.Term : q.Surface;
-            var lemma = !string.IsNullOrEmpty(q.Term) && !string.Equals(q.Term, answer, StringComparison.OrdinalIgnoreCase)
-                ? $" ({q.Term})" : string.Empty;
-            ReviewMeaningText.Text = $"{answer}{lemma} — {q.Meaning}";
-        }
-        else ReviewMeaningText.Text = q.Meaning;
-
-        ReviewEvidenceText.Visibility = q.Evidence.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (q.Evidence.Count > 0)
-            ReviewEvidenceText.Text = Loc.T("Review_EvidenceLabel", string.Join(" · ", q.Evidence));
     }
 }

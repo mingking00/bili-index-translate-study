@@ -243,10 +243,12 @@ internal sealed class AppHost : IDisposable
         _hooks.WheelOverPopup += (delta, ctrl) => _popup.HandleWheel(delta, ctrl);
         _hooks.HotkeyStatusChanged += OnHotkeyStatus;
         _hooks.SnipHotkeyStatusChanged += OnSnipHotkeyStatus;
+        _hooks.QuickTranslateHotkeyStatusChanged += OnQuickTranslateHotkeyStatus;
         _hooks.Start();
         if (!_hooks.HooksInstalled) _log.Error("input", _hooks.HookError ?? "input hooks not installed");
         ApplyHotkey();
         ApplySnipHotkey();
+        ApplyQuickTranslateHotkey();
 
         _tracker = new SourceWindowTracker();
         _tracker.ForegroundChanged += OnForegroundChanged;
@@ -262,9 +264,11 @@ internal sealed class AppHost : IDisposable
         _tray.SnipRegionRequested += _vision.StartSnip;
         _tray.OcrCopyRequested += _vision.StartOcrCopy;
         _tray.TranslateClipboardRequested += TranslateClipboard;
+        _tray.QuickTranslateRequested += OpenQuickTranslate;
         _tray.SettingsRequested += _windows.OpenSettings;
         _tray.DiagnosticsRequested += _windows.OpenDiagnostics;
         _tray.VocabularyRequested += _windows.OpenVocabulary;
+        _tray.ReviewRequested += _windows.OpenMiniReview;
         _tray.WelcomeRequested +=() => _windows.OpenWelcome(force: true);
         _tray.ExitRequested += Exit;
 
@@ -425,6 +429,22 @@ internal sealed class AppHost : IDisposable
         return new TranslationRequest(text.Trim(), lang.Code, lang.PromptName, s.SourceLanguage, s.Model, s.BaseUrl, s.UseRelay, s.RelayPrefix, s.ApiKey, s.GlossaryText, s.ApiFormat, s.CustomTemplate);
     }
 
+    private void OpenQuickTranslate(PasteTarget beforeMenu)
+        => _windows.OpenQuickTranslate(beforeMenu, TranslateQuickAsync,
+            () => _tray.ShowNotice(Loc.T("Quick_Title"), Loc.T("Quick_ClipboardOnly")));
+
+    private Task<TranslationResult> TranslateQuickAsync(string text, TargetLanguage target, Action<string> onPartial, CancellationToken ct)
+    {
+        // The palette detects its own direction even when reading has a fixed source language.
+        var request = BuildRequest(text, _settings) with
+        {
+            SourceLanguage = "auto",
+            TargetLanguageCode = target.Code,
+            TargetLanguagePromptName = target.PromptName,
+        };
+        return _translator.TranslateAsync(request, ct, onPartial);
+    }
+
     private void StartTranslation(long requestId, SelectionSnapshot snapshot)
     {
         var request = BuildRequest(snapshot.Text, _settings);
@@ -517,6 +537,10 @@ internal sealed class AppHost : IDisposable
                 _probes.NotePointer(e.Point);
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
+                break;
+
+            case InputSignal.QuickTranslateHotkey:
+                if (_settings.QuickTranslateHotkeyEnabled) OpenQuickTranslate(default);
                 break;
 
             case InputSignal.SnipHotkey:
@@ -621,6 +645,9 @@ internal sealed class AppHost : IDisposable
         _updates?.Configure(_settings.AutoCheckForUpdates);
         if (previous.Hotkey != _settings.Hotkey || previous.HotkeyEnabled != _settings.HotkeyEnabled) ApplyHotkey();
         if (previous.SnipHotkey != _settings.SnipHotkey || previous.SnipHotkeyEnabled != _settings.SnipHotkeyEnabled) ApplySnipHotkey();
+        if (previous.QuickTranslateHotkey != _settings.QuickTranslateHotkey || previous.QuickTranslateHotkeyEnabled != _settings.QuickTranslateHotkeyEnabled)
+            ApplyQuickTranslateHotkey();
+        if (previous.TargetLanguage != _settings.TargetLanguage) _windows.RefreshQuickTranslateTarget();
         if (previous.UseUiaSelectionEvents != _settings.UseUiaSelectionEvents) _observer.SetSelectionEvents(_settings.UseUiaSelectionEvents);
         if (previous.DiagnosticsFileLogging != _settings.DiagnosticsFileLogging) ConfigureFileLogging(_settings.DiagnosticsFileLogging);
 
@@ -649,6 +676,31 @@ internal sealed class AppHost : IDisposable
     {
         if (_settings.SnipHotkeyEnabled && HotkeyParser.TryParse(_settings.SnipHotkey, out var spec)) _hooks.SetSnipHotkey(spec);
         else _hooks.SetSnipHotkey(null);
+    }
+
+    private void ApplyQuickTranslateHotkey()
+    {
+        var enabled = _settings.QuickTranslateHotkeyEnabled;
+        if (enabled && HotkeyParser.TryParse(_settings.QuickTranslateHotkey, out var spec))
+            _hooks.SetQuickTranslateHotkey(spec);
+        else
+        {
+            _hooks.SetQuickTranslateHotkey(null);
+            _windows.SetQuickTranslateHotkeyStatus(enabled ? Loc.T("Settings_QuickShortcutInvalid") : null);
+        }
+    }
+
+    private void OnQuickTranslateHotkeyStatus(string display, string? error)
+    {
+        if (!_settings.QuickTranslateHotkeyEnabled || !HotkeyParser.TryParse(_settings.QuickTranslateHotkey, out var spec)
+            || spec.Display != display) return;
+        if (error is null) _log.Info("hotkey", $"quick translate {display} registered");
+        else
+        {
+            _log.Warn("hotkey", error);
+            _tray.ShowNotice(Loc.T("App_ShortcutUnavailable"), Loc.T("App_QuickShortcutUnavailableHint", error), warning: true);
+        }
+        _windows.SetQuickTranslateHotkeyStatus(error);
     }
 
     private void OnHotkeyStatus(string display, string? error)
