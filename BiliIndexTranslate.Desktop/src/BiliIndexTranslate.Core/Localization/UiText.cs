@@ -264,6 +264,8 @@ public static partial class UiText
         ["Err_IncompleteTranslation"] = "The translation was cut off. Retry or select a shorter passage.",
         ["Popup_HideOriginal"] = "Hide original text",
         ["Popup_Copy"] = "Copy translation",
+        ["Popup_CopyFormula"] = "Copy LaTeX",
+        ["Popup_CopyCode"] = "Copy code",
         ["Popup_Pin"] = "Keep this translation open (pinned window)",
         ["Popup_PinAria"] = "Keep open",
         ["Popup_Unpin"] = "Unpin and close",
@@ -549,7 +551,11 @@ public static partial class UiText
         ["Diag_NoApps"] = "no selections observed yet",
 
         ["Snip_Release"] = "{0} × {1} px  ·  release to translate",
-        ["Snip_Hint"] = "Drag over any image, video subtitle or game screen to translate it  ·  Esc cancels",
+        ["Snip_Hint"] = "Drag to translate  ·  Hold Ctrl to select up to {0} regions  ·  Esc cancels",
+        ["Snip_MultiHint"] = "{0}/{1} selected  ·  Ctrl + drag to add  ·  Backspace or Ctrl+Z to undo  ·  Enter or right-click to translate  ·  Esc cancels",
+        ["Snip_FullHint"] = "All {0} regions selected  ·  Backspace or Ctrl+Z to undo  ·  Enter or right-click to translate  ·  Esc cancels",
+        ["Snip_Add"] = "{0} × {1} px  ·  release to add region",
+        ["Snip_OcrHint"] = "Drag to recognize and copy text  ·  Esc cancels",
     };
 
     private static readonly Dictionary<string, string> Zh = new()
@@ -785,6 +791,8 @@ public static partial class UiText
         ["Err_IncompleteTranslation"] = "译文已截断，请重试或分段翻译。",
         ["Popup_HideOriginal"] = "隐藏原文",
         ["Popup_Copy"] = "复制译文",
+        ["Popup_CopyFormula"] = "复制 LaTeX",
+        ["Popup_CopyCode"] = "复制代码",
         ["Popup_Pin"] = "保持此译文打开（固定窗口）",
         ["Popup_PinAria"] = "保持打开",
         ["Popup_Unpin"] = "取消固定并关闭",
@@ -1070,6 +1078,10 @@ public static partial class UiText
         ["Diag_NoApps"] = "尚未观察到选中内容",
 
         ["Snip_Release"] = "{0} × {1} px  ·  松开即识图直译",
-        ["Snip_Hint"] = "拖拽框选屏幕任意图片 / 视频字幕 / 游戏界面直译 + 词卡  ·  Esc 取消",
+        ["Snip_Hint"] = "拖拽框选即翻译  ·  按住 Ctrl 可框选最多 {0} 处  ·  Esc 取消",
+        ["Snip_MultiHint"] = "已框选 {0}/{1} 处  ·  按住 Ctrl 继续框选  ·  Backspace 或 Ctrl+Z 撤销  ·  Enter 或右键开始翻译  ·  Esc 取消",
+        ["Snip_FullHint"] = "已选满 {0} 处  ·  Backspace 或 Ctrl+Z 撤销  ·  Enter 或右键开始翻译  ·  Esc 取消",
+        ["Snip_Add"] = "{0} × {1} px  ·  松开添加选区",
+        ["Snip_OcrHint"] = "拖拽框选以识别并复制文字  ·  Esc 取消",
     };
 }

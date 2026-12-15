@@ -116,6 +116,12 @@
         <!-- Original (expandable) -->
         <StackPanel x:Name="OriginalPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,8,0,0">
           <Rectangle Height="1" Fill="{DynamicResource Popup.Divider}" Margin="0,0,0,7" />
+          <Border x:Name="SnipThumbnailFrame" Visibility="Collapsed" CornerRadius="5"
+                  BorderBrush="{DynamicResource Popup.Border}" BorderThickness="1" Padding="2" Margin="0,0,0,5"
+                  HorizontalAlignment="Left" Focusable="False" KeyboardNavigation.IsTabStop="False">
+            <Image x:Name="SnipThumbnail" MaxHeight="120" Stretch="Uniform" StretchDirection="DownOnly"
+                   RenderOptions.BitmapScalingMode="HighQuality" Focusable="False" KeyboardNavigation.IsTabStop="False" />
+          </Border>
           <TextBlock x:Name="OriginalText" Focusable="False" MouseLeftButtonDown="OnOriginalWordDown"
                      Foreground="{DynamicResource Popup.TextSecondary}"
                      TextWrapping="Wrap"
@@ -126,38 +132,43 @@
         </StackPanel>
 
         <!-- Footer: caption on the left, deep-read + study card triggers + hover controls on the right. -->
-        <Grid x:Name="Footer" Grid.Row="3" Margin="0,6,0,0" MinHeight="22">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="11" VerticalAlignment="Center" FontFamily="{StaticResource Ui.FontFamily}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
-          <Button x:Name="DeepReadButton" Grid.Column="1" Style="{StaticResource TextActionButton}" Padding="6,2" Margin="4,0,2,0"
-                  Visibility="Collapsed" VerticalAlignment="Center" FontSize="11"
-                  Content="{loc:Tr DeepRead_Open}"
-                  ToolTip="{loc:Tr DeepRead_OpenTip}"
-                  AutomationProperties.Name="{loc:Tr DeepRead_OpenAria}"
-                  Click="OnDeepReadClick" />
-          <Button x:Name="StudyButton" Grid.Column="2" Style="{StaticResource TextActionButton}" Padding="7,2" Margin="4,0,2,0"
-                  Visibility="Collapsed" VerticalAlignment="Center"
-                  ToolTip="{loc:Tr Popup_StudyTip}"
-                  Click="OnStudyClick" AutomationProperties.Name="{loc:Tr Popup_StudyAria}">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE82D;" FontFamily="{StaticResource Icon.FontFamily}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
-              <TextBlock Text="{loc:Tr Popup_StudyLabel}" FontSize="11" VerticalAlignment="Center" />
+        <StackPanel x:Name="Footer" Grid.Row="3" Margin="0,6,0,0" MinHeight="22">
+          <Button x:Name="SmartExtractButton" Style="{StaticResource DeepReadActiveChip}"
+                  Focusable="False" IsTabStop="False" Visibility="Collapsed" HorizontalAlignment="Left"
+                  FontSize="11.5" Margin="0,0,0,4" Click="OnSmartExtractClick" />
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="11" VerticalAlignment="Center" FontFamily="{StaticResource Ui.FontFamily}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
+            <Button x:Name="DeepReadButton" Grid.Column="1" Style="{StaticResource TextActionButton}" Padding="6,2" Margin="4,0,2,0"
+                    Visibility="Collapsed" VerticalAlignment="Center" FontSize="11"
+                    Content="{loc:Tr DeepRead_Open}"
+                    ToolTip="{loc:Tr DeepRead_OpenTip}"
+                    AutomationProperties.Name="{loc:Tr DeepRead_OpenAria}"
+                    Click="OnDeepReadClick" />
+            <Button x:Name="StudyButton" Grid.Column="2" Style="{StaticResource TextActionButton}" Padding="7,2" Margin="4,0,2,0"
+                    Visibility="Collapsed" VerticalAlignment="Center"
+                    ToolTip="{loc:Tr Popup_StudyTip}"
+                    Click="OnStudyClick" AutomationProperties.Name="{loc:Tr Popup_StudyAria}">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE82D;" FontFamily="{StaticResource Icon.FontFamily}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <TextBlock Text="{loc:Tr Popup_StudyLabel}" FontSize="11" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <StackPanel x:Name="Controls" Grid.Column="3" Orientation="Horizontal" Opacity="0" VerticalAlignment="Center" Margin="2,0,-4,0">
+              <Button x:Name="OriginalButton" Style="{StaticResource IconButton}" Content="&#xE8D2;" ToolTip="{loc:Tr Popup_ShowOriginal}" Click="OnOriginalClick" AutomationProperties.Name="{loc:Tr Popup_ShowOriginal}" />
+              <Button x:Name="SpeakButton" Style="{StaticResource IconButton}" Content="&#xE767;" ToolTip="{loc:Tr Popup_Speak}" Click="OnSpeakClick" Visibility="Collapsed" AutomationProperties.Name="{loc:Tr Popup_Speak}" />
+              <Button x:Name="CopyButton" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{loc:Tr Popup_Copy}" Click="OnCopyClick" AutomationProperties.Name="{loc:Tr Popup_Copy}" />
+              <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="{loc:Tr Popup_Pin}" Click="OnPinClick" AutomationProperties.Name="{loc:Tr Popup_PinAria}" />
+              <Button x:Name="SaveWordButton" Style="{StaticResource IconButton}" Content="&#xE734;" Visibility="Collapsed" ToolTip="{loc:Tr Vocab_Add}" Click="OnSaveWordClick" AutomationProperties.Name="{loc:Tr Vocab_Add}" />
+              <Button x:Name="CloseButton" Focusable="False" IsTabStop="False" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{loc:Tr Popup_Close}" Click="OnCloseClick" AutomationProperties.Name="{loc:Tr Common_Close}" />
             </StackPanel>
-          </Button>
-          <StackPanel x:Name="Controls" Grid.Column="3" Orientation="Horizontal" Opacity="0" VerticalAlignment="Center" Margin="2,0,-4,0">
-            <Button x:Name="OriginalButton" Style="{StaticResource IconButton}" Content="&#xE8D2;" ToolTip="{loc:Tr Popup_ShowOriginal}" Click="OnOriginalClick" AutomationProperties.Name="{loc:Tr Popup_ShowOriginal}" />
-            <Button x:Name="SpeakButton" Style="{StaticResource IconButton}" Content="&#xE767;" ToolTip="{loc:Tr Popup_Speak}" Click="OnSpeakClick" Visibility="Collapsed" AutomationProperties.Name="{loc:Tr Popup_Speak}" />
-            <Button x:Name="CopyButton" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{loc:Tr Popup_Copy}" Click="OnCopyClick" AutomationProperties.Name="{loc:Tr Popup_Copy}" />
-            <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="{loc:Tr Popup_Pin}" Click="OnPinClick" AutomationProperties.Name="{loc:Tr Popup_PinAria}" />
-            <Button x:Name="SaveWordButton" Style="{StaticResource IconButton}" Content="&#xE734;" Visibility="Collapsed" ToolTip="{loc:Tr Vocab_Add}" Click="OnSaveWordClick" AutomationProperties.Name="{loc:Tr Vocab_Add}" />
-            <Button x:Name="CloseButton" Focusable="False" IsTabStop="False" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{loc:Tr Popup_Close}" Click="OnCloseClick" AutomationProperties.Name="{loc:Tr Common_Close}" />
-          </StackPanel>
-        </Grid>
+          </Grid>
+        </StackPanel>
 
         <!-- Notice (long / actionable feedback such as a missing TTS voice) -->
         <Border x:Name="NoticeBanner" Grid.Row="4" Visibility="Collapsed"

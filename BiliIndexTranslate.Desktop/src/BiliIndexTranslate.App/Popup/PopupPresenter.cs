@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
@@ -10,6 +11,7 @@ using BiliIndexTranslate.Core.Selection;
 using BiliIndexTranslate.Core.Speech;
 using BiliIndexTranslate.Core.Study;
 using BiliIndexTranslate.Core.Translation;
+using BiliIndexTranslate.Core.Vision;
 using BiliIndexTranslate.App.Localization;
 
 namespace BiliIndexTranslate.App.Popup;
@@ -17,7 +19,7 @@ namespace BiliIndexTranslate.App.Popup;
 /// <summary>
 /// Owns the reading card window(s), the ephemeral companion Study Card window, and turns anchors
 /// into screen positions. One window is reused for the live session; pinned ("keep open") cards
-/// are detached copies, capped at three. All placement is done in physical pixels through SetWindowPos
+/// have separate limits for detached copies and spatial snips. All placement is done in physical pixels through SetWindowPos
 /// so WPF's own DPI/position logic never fights with the anchor math.
 /// </summary>
 internal sealed class PopupPresenter : IDisposable
@@ -35,6 +37,7 @@ internal sealed class PopupPresenter : IDisposable
     private readonly Func<bool>? _isDeepReadAvailable;
     private readonly Dispatcher _dispatcher;
     private readonly List<PopupWindow> _pinned = new();
+    private readonly List<PopupWindow> _spatial = new();
     private readonly VocabularyCardActions? _vocabulary;
     private readonly DeepReadController _deepRead;
     private PopupWindow? _deepReadOwner;
@@ -118,7 +121,7 @@ internal sealed class PopupPresenter : IDisposable
             _window.ApplyTextScale(_textScale);
             _window.SetShowOriginal(_showOriginal);
         }
-        foreach (var p in _pinned) p.ApplyTextScale(_textScale);
+        foreach (var p in _pinned.Concat(_spatial)) p.ApplyTextScale(_textScale);
         _studyWindow?.ApplyTextScale(_textScale);
     }
 
@@ -181,7 +184,7 @@ internal sealed class PopupPresenter : IDisposable
         w.SetShowOriginal(_showOriginal);
         w.PinRequested += () => PinRequested?.Invoke();
         w.CloseRequested += () => { if (ReferenceEquals(w, _window)) CloseRequested?.Invoke(); else ClosePinned(w); };
-        w.RetryRequested += () => RetryRequested?.Invoke();
+        w.RetryRequested += () => { if (ReferenceEquals(w, _window)) RetryRequested?.Invoke(); };
         w.RereadRequested += () => { if (ReferenceEquals(w, _window) && _visible) RereadRequested?.Invoke(w); };
         w.SettingsRequested += () => SettingsRequested?.Invoke();
         w.StudyRequested += () => ToggleStudy(w);
@@ -209,7 +212,7 @@ internal sealed class PopupPresenter : IDisposable
 
     // ---- state entry points (UI thread) ----------------------------------------------------------
 
-    public void ShowLoading(SelectionSnapshot snapshot, string? caption)
+    public void ShowLoading(SelectionSnapshot snapshot, string? caption, BitmapSource? thumbnail = null)
     {
         if (snapshot.Anchor is null) return;
         var created = _window is null;
@@ -219,7 +222,7 @@ internal sealed class PopupPresenter : IDisposable
         if (_studyVisible && ReferenceEquals(_studyOwner, w)) HideStudy();
         CloseDeepRead(w);
         w.DeepReadAvailable = _contextExplainProvider is not null && (_isDeepReadAvailable?.Invoke() ?? true);
-        w.ShowLoading(snapshot, caption);
+        w.ShowLoading(snapshot, caption, thumbnail);
         Present(snapshot.Anchor, firstShow: !_visible);
         if (!_everShown)
         {
@@ -249,11 +252,13 @@ internal sealed class PopupPresenter : IDisposable
         Present(snapshot.Anchor, firstShow: !_visible);
     }
 
-    public void ShowVisionTranslation(SelectionSnapshot snapshot, string translation, string? caption)
+    public void SetVisionCaption(string caption) => _window?.SetCaption(caption);
+
+    public void ShowVisionTranslation(SelectionSnapshot snapshot, string translation, string? caption, bool partial)
     {
         if (snapshot.Anchor is null) return;
         var w = Window;
-        w.ShowTranslation(snapshot, translation, caption);
+        w.ShowTranslation(snapshot, translation, caption, partial);
         Present(snapshot.Anchor, firstShow: !_visible);
     }
 
@@ -286,6 +291,7 @@ internal sealed class PopupPresenter : IDisposable
         _lastSide = null;
         _lastWindowRect = null;
         if (_window.IsVisible) _window.Hide();
+        _window.SetSnipThumbnail(null);
         _window.ClearEcho();
         _window.ClearTransientMessages();
         _window.ResetOpacity();
@@ -307,6 +313,43 @@ internal sealed class PopupPresenter : IDisposable
         while (_pinned.Count > MaxPinned) ClosePinned(_pinned[0]);
         PublishRects();
         _log.Info("popup", $"pinned ({_pinned.Count} open)");
+    }
+
+    public PopupWindow CreateSpatialPinnedCard(SelectionSnapshot snapshot, BitmapSource? thumbnail, string? caption)
+    {
+        var anchor = snapshot.Anchor?.Union ?? throw new ArgumentException("A spatial pin needs an anchor.", nameof(snapshot));
+        while (_spatial.Count >= SpatialSnipLayout.MaxRegions) ClosePinned(_spatial[0]);
+        var w = CreateWindow();
+        w.SetPinned(true);
+        w.ShowLoading(snapshot, caption, thumbnail);
+        ApplySizeLimits(w, _monitors.FromRect(anchor));
+        w.ResetOpacity();
+        NativeMethods.SetWindowPos(w.Hwnd, NativeMethods.HWND_TOPMOST, anchor.Left, anchor.Top, 0, 0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        w.Show();
+        w.UpdateLayout();
+        _spatial.Add(w);
+        w.Closed += (_, _) => _spatial.Remove(w);
+        // Wait until SizeToContent has resized the HWND before reading its physical dimensions.
+        w.SizeChanged += (_, _) => _dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => PlaceSpatial(w, anchor));
+        PlaceSpatial(w, anchor);
+        w.FadeIn();
+        return w;
+    }
+
+    private void PlaceSpatial(PopupWindow card, PxRect anchor)
+    {
+        if (card.CardPhysicalRect() is not { } current) return;
+        if (!card.HasBeenDragged)
+        {
+            var occupied = AllSurfaces().Where(other => !ReferenceEquals(other, card))
+                .Select(other => other.CardPhysicalRect()).OfType<PxRect>().ToArray();
+            var rect = SpatialSnipLayout.Place(anchor, current.Width, current.Height, _monitors.FromRect(anchor), occupied);
+            var inset = (int)Math.Round(PopupWindow.ShadowMarginLogical * card.DpiScale());
+            NativeMethods.SetWindowPos(card.Hwnd, NativeMethods.HWND_TOPMOST, rect.Left - inset, rect.Top - inset, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        }
+        PublishRects();
     }
 
     /// <summary>Reads the card's original text aloud. Never automatic; logs language, speed and length, never the text.</summary>
@@ -558,7 +601,7 @@ internal sealed class PopupPresenter : IDisposable
             if (Math.Abs(next - _textScale) < 0.01) return;
             _textScale = next;
             _window?.ApplyTextScale(next);
-            foreach (var p in _pinned) p.ApplyTextScale(next);
+            foreach (var p in _pinned.Concat(_spatial)) p.ApplyTextScale(next);
             _studyWindow?.ApplyTextScale(next);
             TextScaleChanged?.Invoke(next);
             return;
@@ -585,7 +628,7 @@ internal sealed class PopupPresenter : IDisposable
     private IEnumerable<IPopupSurface> AllSurfaces()
     {
         if (_window is not null && _visible) yield return _window;
-        foreach (var p in _pinned) yield return p;
+        foreach (var p in _pinned.Concat(_spatial)) yield return p;
         if (_studyWindow is not null && _studyVisible) yield return _studyWindow;
     }
 
@@ -593,7 +636,9 @@ internal sealed class PopupPresenter : IDisposable
     {
         if (_studyVisible && ReferenceEquals(_studyOwner, w)) HideStudy();
         _speech.Stop();
+        CloseDeepRead(w);
         _pinned.Remove(w);
+        _spatial.Remove(w);
         try { w.Close(); } catch (Exception) { /* already closed */ }
         PublishRects();
     }
@@ -797,7 +842,7 @@ internal sealed class PopupPresenter : IDisposable
             try { _studyWindow.Close(); } catch (Exception) { }
             _studyWindow = null;
         }
-        foreach (var p in _pinned.ToList()) ClosePinned(p);
+        foreach (var p in _pinned.Concat(_spatial).ToList()) ClosePinned(p);
         if (_window is not null)
         {
             try { _window.Close(); } catch (Exception) { }

@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BiliIndexTranslate.App.Native;
 using BiliIndexTranslate.App.Vocabulary;
@@ -16,6 +17,7 @@ using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
 using BiliIndexTranslate.Core.Selection;
 using BiliIndexTranslate.Core.Translation;
+using BiliIndexTranslate.Core.Vision;
 using BiliIndexTranslate.App.Localization;
 
 namespace BiliIndexTranslate.App.Popup;
@@ -50,6 +52,8 @@ public partial class PopupWindow : Window, IPopupSurface
     private double _maxBodyHeight = 320;
     private ReadingLayout _layout = ReadingLayout.Paragraph;
     private bool _showOriginal;
+    private bool _showSnipOriginal;
+    private SmartExtractResult? _smartExtract;
     private bool _dragging;
     private Point _dragStart;
     private PxPoint _dragOrigin;
@@ -88,6 +92,7 @@ public partial class PopupWindow : Window, IPopupSurface
 
     public IntPtr Hwnd { get; private set; }
     public bool IsPinned { get; private set; }
+    public bool HasBeenDragged { get; private set; }
     public string? CurrentTranslation { get; private set; }
     public string? CurrentSource { get; private set; }
     public bool DeepReadAvailable { get; set; }
@@ -131,8 +136,27 @@ public partial class PopupWindow : Window, IPopupSurface
 
     // ---- content states ----------------------------------------------------------------------
 
-    public void ShowLoading(SelectionSnapshot snapshot, string? caption)
+    public void SetSnipThumbnail(BitmapSource? thumbnail)
     {
+        SnipThumbnail.Source = thumbnail;
+        SnipThumbnailFrame.Visibility = thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SetSmartExtract(SmartExtractResult? result)
+    {
+        _smartExtract = result;
+        SmartExtractButton.Visibility = result is null ? Visibility.Collapsed : Visibility.Visible;
+        if (result is null) return;
+        var key = result.Kind == SmartExtractKind.Formula ? "Popup_CopyFormula" : "Popup_CopyCode";
+        Loc.Bind(SmartExtractButton, ContentControl.ContentProperty, key);
+        Loc.Bind(SmartExtractButton, AutomationProperties.NameProperty, key);
+    }
+
+    public void ShowLoading(SelectionSnapshot snapshot, string? caption, BitmapSource? thumbnail = null)
+    {
+        SetSnipThumbnail(thumbnail);
+        SetSnipOriginal(snapshot.Origin == SelectionOrigin.ScreenSnip);
+        SetSmartExtract(null);
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
         ClearEcho();
@@ -142,7 +166,7 @@ public partial class PopupWindow : Window, IPopupSurface
         ErrorPanel.Visibility = Visibility.Collapsed;
         BodyScroll.Visibility = Visibility.Collapsed;
         OriginalPanel.Visibility = Visibility.Collapsed;
-        Footer.Visibility = Visibility.Collapsed;
+        Footer.Visibility = IsPinned ? Visibility.Visible : Visibility.Collapsed;
         StudyButton.Visibility = Visibility.Collapsed;
         DeepReadButton.Visibility = Visibility.Collapsed;
         DeepReadPanel.Visibility = Visibility.Collapsed;
@@ -153,7 +177,7 @@ public partial class PopupWindow : Window, IPopupSurface
         ClearNotice();
         SetCaption(caption);
         CopyButton.IsEnabled = false;
-        PinButton.IsEnabled = false;
+        PinButton.IsEnabled = IsPinned;
         AutomationProperties.SetName(TranslationText, string.Empty);
         StartLoadingPulse();
         ApplyTypography();
@@ -166,6 +190,12 @@ public partial class PopupWindow : Window, IPopupSurface
         var hasSource = !string.IsNullOrWhiteSpace(snapshot.Text);
         CurrentSource = hasSource ? snapshot.Text : null;
         CurrentTranslation = partial ? null : translation;
+        if (snapshot.Origin != SelectionOrigin.ScreenSnip)
+        {
+            SetSnipThumbnail(null);
+            SetSnipOriginal(false);
+        }
+        SetSmartExtract(partial ? null : VisionSmartExtract.TryExtract(CurrentSource, CurrentTranslation));
         ClearEcho();
         if (!partial && hasSource) RefreshEcho();
         _layout = ReadingLayoutClassifier.Classify(hasSource ? snapshot.Text : translation, translation);
@@ -193,8 +223,8 @@ public partial class PopupWindow : Window, IPopupSurface
         ClearNotice();
         SetCaption(caption);
         CopyButton.IsEnabled = !partial;
-        PinButton.IsEnabled = !partial && !IsPinned;
-        OriginalPanel.Visibility = (_showOriginal || snapshot.Origin == SelectionOrigin.ScreenSnip) && hasSource
+        PinButton.IsEnabled = IsPinned || !partial;
+        OriginalPanel.Visibility = (_showOriginal || _showSnipOriginal) && (hasSource || SnipThumbnail.Source is not null)
             ? Visibility.Visible
             : Visibility.Collapsed;
         RenderReadingText(translation);
@@ -217,6 +247,9 @@ public partial class PopupWindow : Window, IPopupSurface
     public void ShowError(SelectionSnapshot snapshot, TranslationError error, string? caption)
     {
         StopLoadingPulse();
+        SetSnipOriginal(false);
+        SetSnipThumbnail(null);
+        SetSmartExtract(null);
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
         ClearEcho();
@@ -252,7 +285,7 @@ public partial class PopupWindow : Window, IPopupSurface
         ClearNotice();
         SetCaption(caption);
         CopyButton.IsEnabled = false;
-        PinButton.IsEnabled = false;
+        PinButton.IsEnabled = IsPinned;
         ApplyTypography();
         RaiseLiveRegionChanged(ErrorMessage);
     }
@@ -273,14 +306,31 @@ public partial class PopupWindow : Window, IPopupSurface
         };
     }
 
+    // A snip starts expanded without changing the user's preference for ordinary selections.
+    private void SetSnipOriginal(bool expanded)
+    {
+        if (_showSnipOriginal == expanded) return;
+        _showSnipOriginal = expanded;
+        UpdateOriginalButton();
+    }
+
+    private void UpdateOriginalButton()
+    {
+        var expanded = _showOriginal || _showSnipOriginal;
+        var key = expanded ? "Popup_HideOriginal" : "Popup_ShowOriginal";
+        Loc.Bind(OriginalButton, FrameworkElement.ToolTipProperty, key);
+        Loc.Bind(OriginalButton, AutomationProperties.NameProperty, key);
+        OriginalButton.SetResourceReference(ForegroundProperty, expanded ? "Popup.Accent" : "Popup.TextSecondary");
+    }
+
     public void SetShowOriginal(bool show)
     {
         _showOriginal = show;
-        Loc.Bind(OriginalButton, FrameworkElement.ToolTipProperty, show ? "Popup_HideOriginal" : "Popup_ShowOriginal");
-        OriginalButton.Foreground = show ? (Brush)FindResource("Popup.Accent") : (Brush)FindResource("Popup.TextSecondary");
+        _showSnipOriginal = false;
+        UpdateOriginalButton();
         if (BodyScroll.Visibility == Visibility.Visible)
         {
-            OriginalPanel.Visibility = show && CurrentSource is not null ? Visibility.Visible : Visibility.Collapsed;
+            OriginalPanel.Visibility = show && (CurrentSource is not null || SnipThumbnail.Source is not null) ? Visibility.Visible : Visibility.Collapsed;
             if (CurrentTranslation is not null) RenderReadingText(CurrentTranslation);
         }
     }
@@ -298,7 +348,7 @@ public partial class PopupWindow : Window, IPopupSurface
         PinButton.Content = pinned ? "\uE77A" : "\uE718";
         Loc.Bind(PinButton, FrameworkElement.ToolTipProperty, pinned ? "Popup_Unpin" : "Popup_Pin");
         PinButton.IsEnabled = true;
-        Card.BorderBrush = pinned ? (Brush)FindResource("Popup.PinnedBorder") : (Brush)FindResource("Popup.Border");
+        Card.SetResourceReference(Border.BorderBrushProperty, pinned ? "Popup.PinnedBorder" : "Popup.Border");
         Card.Cursor = pinned ? Cursors.SizeAll : null;
         if (pinned)
         {
@@ -430,7 +480,13 @@ public partial class PopupWindow : Window, IPopupSurface
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         CopyRequested?.Invoke();
-        var text = CurrentTranslation;
+        CopyText(CurrentTranslation);
+    }
+
+    private void OnSmartExtractClick(object sender, RoutedEventArgs e) => CopyText(_smartExtract?.Content);
+
+    private void CopyText(string? text)
+    {
         if (string.IsNullOrEmpty(text)) return;
         try
         {
@@ -443,7 +499,7 @@ public partial class PopupWindow : Window, IPopupSurface
         }
     }
 
-    private void SetCaption(string? text)
+    internal void SetCaption(string? text)
     {
         _captionTimer.Stop();
         Caption.Text = _caption.SetBase(text);
@@ -523,6 +579,8 @@ public partial class PopupWindow : Window, IPopupSurface
     {
         _captionTimer.Stop();
         _noticeTimer.Stop();
+        SetSnipThumbnail(null);
+        SetSmartExtract(null);
         base.OnClosed(e);
     }
 
@@ -730,7 +788,7 @@ public partial class PopupWindow : Window, IPopupSurface
 
     private void OnOriginalClick(object sender, RoutedEventArgs e)
     {
-        SetShowOriginal(!_showOriginal);
+        SetShowOriginal(!(_showOriginal || _showSnipOriginal));
         OriginalToggled?.Invoke(_showOriginal);
     }
 
@@ -750,6 +808,7 @@ public partial class PopupWindow : Window, IPopupSurface
     {
         if (!_dragging) return;
         var now = PointToScreenPhysical(e.GetPosition(this));
+        if (now != _dragStart) HasBeenDragged = true;
         var x = _dragOrigin.X + (int)(now.X - _dragStart.X);
         var y = _dragOrigin.Y + (int)(now.Y - _dragStart.Y);
         NativeMethods.SetWindowPos(Hwnd, NativeMethods.HWND_TOPMOST, x, y, 0, 0, NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
