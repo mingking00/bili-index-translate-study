@@ -1,4 +1,5 @@
 using BiliIndexTranslate.App.Localization;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Settings;
 using BiliIndexTranslate.Core.Study;
 using BiliIndexTranslate.Core.Vocabulary;
@@ -6,10 +7,7 @@ using BiliIndexTranslate.Core.Vocabulary;
 namespace BiliIndexTranslate.App.Vocabulary;
 
 /// <summary>
-/// What the two cards' stars do: build the entry from the original text and translation (or the study card) the card window
-/// holds, toggle it in the <see cref="VocabularyStore"/> and say what happened in the interface language. Nothing is ever saved
-/// except through <see cref="ToggleSentence"/>, <see cref="AddWord"/>, <see cref="AddSense"/> and <see cref="RemoveSense"/>, which
-/// only a click on a star or on a row of its menu calls.
+/// Local vocabulary operations shared by the reading and study cards. Only explicit user actions write to the book.
 /// </summary>
 internal sealed class VocabularyCardActions
 {
@@ -54,6 +52,38 @@ internal sealed class VocabularyCardActions
     /// <summary>"Save as a new meaning" in the menu.</summary>
     public string AddSense(StudyCardItem card, StudyDeck deck)
         => Message(_store.AddSense(VocabularyEntry.ForStudyCard(card, deck, TargetCode)).Result);
+
+    /// <summary>Existing compatible senses of an R1 context-explain term, newest first.</summary>
+    public IReadOnlyList<VocabularyEntry> SavedSensesForContextExplain(ContextExplainResult explain)
+        => string.IsNullOrWhiteSpace(explain.Answer.Term)
+            ? []
+            : _store.FindHeadword(VocabularyKind.Word, explain.Answer.Term, explain.Answer.SourceLanguage, TargetCode);
+
+    public string SaveContextExplainNewWord(ContextExplainResult explain)
+        => Message(_store.AddWord(VocabularyEntry.ForContextExplain(explain, TargetCode), VocabularyEntry.ContextFromExplain(explain)).Result);
+
+    public string SaveContextExplainNewSense(ContextExplainResult explain)
+        => Message(_store.AddSense(VocabularyEntry.ForContextExplain(explain, TargetCode), VocabularyEntry.ContextFromExplain(explain)).Result);
+
+    public IReadOnlyList<FamiliarWordMatch> FamiliarWords(string source)
+        => FamiliarWordMatcher.Match(source, _store.Entries);
+
+    public bool CanAddContext => !_store.IsReadOnly;
+
+    public string AddContextFromEcho(string entryId, VocabularyContext context)
+        => Message(_store.AddContextFromEcho(entryId, context));
+
+    public string AddContextToSense(string entryId, ContextExplainResult explain)
+        => Message(_store.AddContext(entryId, VocabularyEntry.ContextFromExplain(explain)));
+
+    public string Message(VocabularyContextResult result) => result switch
+    {
+        VocabularyContextResult.Added => Loc.T("Vocab_ContextAdded"),
+        VocabularyContextResult.Exists => Loc.T("Vocab_ContextExists"),
+        VocabularyContextResult.Full => Loc.T("Vocab_ContextFull", VocabularyContext.MaxPerEntry),
+        VocabularyContextResult.ReadOnly => Loc.T(_store.ReadOnlyReason == VocabularyReadOnlyReason.Unreadable ? "Vocab_UnreadableFlash" : "Vocab_ReadOnlyFlash"),
+        _ => Loc.T("Vocab_SaveFailed"),
+    };
 
     /// <summary>
     /// "Remove" on one row of the menu: deletes that one entry, and only when it is still a saved sense of this card's word

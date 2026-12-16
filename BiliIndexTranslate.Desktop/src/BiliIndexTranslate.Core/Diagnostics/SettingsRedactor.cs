@@ -21,7 +21,8 @@ public static class SettingsRedactor
         nameof(AppSettings.ApiFormat), nameof(AppSettings.CustomMethod), nameof(AppSettings.CustomResultPath),
         nameof(AppSettings.CustomErrorPath), nameof(AppSettings.Model), nameof(AppSettings.VisionModel), nameof(AppSettings.VisionMode),
         nameof(AppSettings.UseRelay), nameof(AppSettings.HotkeyEnabled), nameof(AppSettings.Hotkey), nameof(AppSettings.SnipHotkeyEnabled),
-        nameof(AppSettings.SnipHotkey), nameof(AppSettings.StabilizationDelayMs), nameof(AppSettings.MinChars), nameof(AppSettings.MaxChars),
+        nameof(AppSettings.SnipHotkey), nameof(AppSettings.QuickTranslateHotkeyEnabled), nameof(AppSettings.QuickTranslateHotkey),
+        nameof(AppSettings.StabilizationDelayMs), nameof(AppSettings.MinChars), nameof(AppSettings.MaxChars),
         nameof(AppSettings.UseUiaSelectionEvents), nameof(AppSettings.DiagnosticsFileLogging), nameof(AppSettings.OnboardingCompleted),
         nameof(AppSettings.AutoCheckForUpdates),
     ];
@@ -72,6 +73,8 @@ public static class SettingsRedactor
         Put(o, nameof(s.Hotkey), s.Hotkey);
         Put(o, nameof(s.SnipHotkeyEnabled), s.SnipHotkeyEnabled);
         Put(o, nameof(s.SnipHotkey), s.SnipHotkey);
+        Put(o, nameof(s.QuickTranslateHotkeyEnabled), s.QuickTranslateHotkeyEnabled);
+        Put(o, nameof(s.QuickTranslateHotkey), s.QuickTranslateHotkey);
         Put(o, nameof(s.StabilizationDelayMs), s.StabilizationDelayMs);
         Put(o, nameof(s.MinChars), s.MinChars);
         Put(o, nameof(s.MaxChars), s.MaxChars);

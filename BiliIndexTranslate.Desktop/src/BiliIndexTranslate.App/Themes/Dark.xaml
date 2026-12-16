@@ -3,6 +3,7 @@
   <!-- Warm dark palette mirroring Light.xaml. -->
   <SolidColorBrush x:Key="Popup.Surface" Color="#262321" />
   <SolidColorBrush x:Key="Popup.SurfaceAlt" Color="#2E2A27" />
+  <SolidColorBrush x:Key="Popup.TopHighlight" Color="#22FFF5EB" />
   <SolidColorBrush x:Key="Popup.Border" Color="#3D3833" />
   <SolidColorBrush x:Key="Popup.Divider" Color="#36322E" />
   <SolidColorBrush x:Key="Popup.Text" Color="#EAE5DE" />
@@ -31,6 +32,8 @@
   <SolidColorBrush x:Key="Ui.AccentHover" Color="#E09A75" />
   <SolidColorBrush x:Key="Ui.AccentHoverText" Color="#1E1B19" />
   <SolidColorBrush x:Key="Ui.Control" Color="#312D2A" />
+  <SolidColorBrush x:Key="Ui.ClueBackground" Color="#3B2E27" />
+  <SolidColorBrush x:Key="Ui.ClueForeground" Color="#F0B592" />
   <SolidColorBrush x:Key="Ui.Success" Color="#8CC49A" />
   <SolidColorBrush x:Key="Ui.Error" Color="#E08A7B" />
 </ResourceDictionary>

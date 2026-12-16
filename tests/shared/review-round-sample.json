@@ -1,0 +1,135 @@
+{
+  "description": "Shared deterministic R3 3-sentence offline review fixture executed identically by Desktop C# (ContextReviewTests) and Browser JS (tests/review.test.js).",
+  "entries": [
+    {
+      "id": "e-wrong-later",
+      "kind": "word",
+      "text": "call off",
+      "meaning": "取消",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-01T00:00:00Z",
+      "contexts": [
+        {
+          "text": "Organizers had to call off the outdoor concert due to lightning.",
+          "start": 18,
+          "end": 26,
+          "evidence": ["outdoor concert", "due to lightning"],
+          "addedAt": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "review": { "right": 1, "wrong": 1, "lastAt": "2026-12-10T10:00:00Z" }
+    },
+    {
+      "id": "e-wrong-earlier",
+      "kind": "word",
+      "text": "put off",
+      "meaning": "推迟",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-01T00:00:00Z",
+      "contexts": [
+        {
+          "text": "The crew put off the launch when thick fog rolled in.",
+          "start": 9,
+          "end": 16,
+          "evidence": ["the launch", "thick fog rolled in"],
+          "addedAt": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 2, "lastAt": "2026-12-08T08:00:00Z" }
+    },
+    {
+      "id": "e-new-b",
+      "kind": "word",
+      "text": "charge",
+      "meaning": "给电池充电",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "Charge the battery before the overnight trip.",
+          "start": 0,
+          "end": 6,
+          "evidence": ["the battery"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "e-new-a",
+      "kind": "word",
+      "text": "charge",
+      "meaning": "收取费用",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-02T00:00:00Z",
+      "contexts": [
+        {
+          "text": "They charge a fee for late returns.",
+          "start": 5,
+          "end": 11,
+          "evidence": ["a fee"],
+          "addedAt": "2026-12-02T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 0, "lastAt": "" }
+    },
+    {
+      "id": "e-oldest-practiced",
+      "kind": "word",
+      "text": "in charge of",
+      "meaning": "负责，掌管",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-03T00:00:00Z",
+      "contexts": [
+        {
+          "text": "Who is in charge of the team this quarter?",
+          "start": 7,
+          "end": 19,
+          "evidence": ["the team"],
+          "addedAt": "2026-12-03T00:00:00Z"
+        }
+      ],
+      "review": { "right": 3, "wrong": 0, "lastAt": "2026-12-05T06:00:00Z" }
+    },
+    {
+      "id": "e-invalid-ctx",
+      "kind": "word",
+      "text": "broken",
+      "meaning": "损坏的",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-12-01T00:00:00Z",
+      "contexts": [
+        {
+          "text": "Short text.",
+          "start": 40,
+          "end": 80,
+          "evidence": [],
+          "addedAt": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "review": { "right": 0, "wrong": 5, "lastAt": "" }
+    },
+    {
+      "id": "e-legacy-no-ctx",
+      "kind": "word",
+      "text": "harbor",
+      "meaning": "港口",
+      "sourceLanguage": "en",
+      "targetLanguage": "zh-Hans",
+      "addedAt": "2026-11-20T00:00:00Z",
+      "contexts": [],
+      "review": { "right": 0, "wrong": 3, "lastAt": "" }
+    }
+  ],
+  "expected": {
+    "selectedIds": ["e-wrong-earlier", "e-new-a", "e-new-b"],
+    "modes": ["meaning", "cloze", "meaning"],
+    "q2PromptText": "They ____ a fee for late returns."
+  }
+}

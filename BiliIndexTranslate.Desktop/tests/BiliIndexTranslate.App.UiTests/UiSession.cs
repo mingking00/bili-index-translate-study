@@ -65,10 +65,11 @@ public sealed class UiSession : IDisposable
     /// <param name="plainApiKey">Writes this API key into settings.json as the plain-text v1 field, which the app reads (and then protects) on start.</param>
     /// <param name="appArgs">Extra command-line arguments for the app, after --data-dir.</param>
     /// <param name="seedDataDir">Called with the data directory before the app starts, to put files there (a vocabulary.json, say).</param>
+    /// <param name="targetText">Initial contents of the read-only WPF target, scoped to its own process.</param>
     public UiSession(string testName, int? failWithStatus = null, ExternalTarget? external = null,
         bool hotkeyEnabled = false, bool uiaSelectionEvents = true, bool snipHotkeyEnabled = false,
         bool onboardingCompleted = true, Action<AppSettings>? customizeSettings = null, string? plainApiKey = null,
-        IReadOnlyList<string>? appArgs = null, Action<string>? seedDataDir = null)
+        IReadOnlyList<string>? appArgs = null, Action<string>? seedDataDir = null, string? targetText = null)
     {
         _seedDataDir = seedDataDir;
         _customizeSettings = customizeSettings;
@@ -89,7 +90,7 @@ public sealed class UiSession : IDisposable
             if (_external is not null) SelectionApps.CloseLeftovers();
             WriteSettings();
             _seedDataDir?.Invoke(DataDir);
-            StartTarget();
+            StartTarget(targetText);
             StartApp();
         }
         catch (Exception)
@@ -138,7 +139,7 @@ public sealed class UiSession : IDisposable
         File.WriteAllText(path, node.ToJsonString());
     }
 
-    private void StartTarget()
+    private void StartTarget(string? targetText)
     {
         if (_external is not null)
         {
@@ -165,7 +166,9 @@ public sealed class UiSession : IDisposable
                 }
             }
         }
-        _target = Process.Start(new ProcessStartInfo(ExeLocator.Target()) { UseShellExecute = false })
+        var psi = new ProcessStartInfo(ExeLocator.Target()) { UseShellExecute = false };
+        if (targetText is not null) psi.Environment["BIT_TEST_SOURCE_TEXT"] = targetText;
+        _target = Process.Start(psi)
                   ?? throw new InvalidOperationException("target window did not start");
         var app = FlaUI.Core.Application.Attach(_target);
         _targetWindow = app.GetMainWindow(Automation, TimeSpan.FromSeconds(20))

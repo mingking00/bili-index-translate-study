@@ -5,9 +5,70 @@
         Title="{loc:Tr Vocab_Title}"
         Style="{StaticResource UiWindow}"
         Width="760" Height="680" MinWidth="560" MinHeight="360"
+        PreviewKeyDown="OnReviewKeyDown"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
   <Window.Resources>
     <Style TargetType="TextBox" BasedOn="{StaticResource UiTextBox}" />
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+    <Style x:Key="ReviewCount" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="24" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="ReviewCountLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+    </Style>
+
+    <Style x:Key="HealthCount" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,18,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
+    </Style>
+    <Style x:Key="SpeakContext" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="FontFamily" Value="{StaticResource Icon.FontFamily}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Content" Value="&#xE767;" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="ToolTip" Value="{loc:Tr Vocab_SpeakContext}" />
+    </Style>
+
+    <Style x:Key="MasteryPill" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+      <Setter Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Popup.Border}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Margin" Value="0,0,6,4" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="13" Padding="10,3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Popup.Hover}" />
+          <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+        </Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
 
     <!-- Rows: no system highlight colours (they ignore the app theme); the selection uses the accent brushes. -->
     <Style x:Key="VocabularyRow" TargetType="ListBoxItem">
@@ -35,16 +96,14 @@
   <DockPanel Margin="14">
     <!-- Bottom: actions and status -->
     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-      <DockPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+      <WrapPanel HorizontalAlignment="Right">
+          <Button x:Name="ReviewStartButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Start}" ToolTip="{loc:Tr Review_StartTip}" AutomationProperties.Name="{loc:Tr Review_Start}" Click="OnReviewStart" Margin="0,0,6,0" />
           <Button x:Name="DeleteButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Delete}" Click="OnDelete" Margin="0,0,6,0" />
           <Button x:Name="ClearButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_Clear}" Click="OnClear" Margin="0,0,6,0" />
           <Button x:Name="ImportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupImport}" Click="OnImportBackup" Margin="0,0,6,0" />
           <Button x:Name="ExportBackupButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Vocab_BackupExport}" Click="OnExportBackup" Margin="0,0,6,0" />
           <Button x:Name="ExportButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Vocab_Export}" Click="OnExport" />
-        </StackPanel>
-        <TextBlock x:Name="CountText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
-      </DockPanel>
+      </WrapPanel>
       <TextBlock x:Name="StatusText" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" MinHeight="16"
                  Foreground="{DynamicResource Ui.TextSecondary}" />
     </StackPanel>
@@ -52,15 +111,166 @@
     <!-- Top: search and read-only notice -->
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
       <TextBlock DockPanel.Dock="Left" Text="{loc:Tr Vocab_Search}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
+      <TextBlock x:Name="CountText" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                 Foreground="{DynamicResource Ui.TextSecondary}" />
       <TextBox x:Name="SearchBox" AutomationProperties.Name="{loc:Tr Vocab_Search}" TextChanged="OnSearchChanged" />
     </DockPanel>
+    <WrapPanel x:Name="MasteryBar" DockPanel.Dock="Top" Margin="0,0,0,5">
+      <RadioButton x:Name="MasteryAll" Style="{StaticResource MasteryPill}" IsChecked="True" />
+      <RadioButton x:Name="MasteryNeedsPractice" Style="{StaticResource MasteryPill}" />
+      <RadioButton x:Name="MasteryUnpracticed" Style="{StaticResource MasteryPill}" />
+      <RadioButton x:Name="MasteryMastered" Style="{StaticResource MasteryPill}" />
+    </WrapPanel>
+    <Border x:Name="MemoryHealthStrip" DockPanel.Dock="Top" Visibility="Collapsed" Padding="10,4" Margin="0,0,0,8"
+            Background="{DynamicResource Ui.Panel}" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" CornerRadius="6">
+      <StackPanel>
+        <DockPanel MinHeight="24">
+          <Button x:Name="ReviewDueButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource SecondaryButton}"
+                  Padding="9,2" FontSize="12" Content="{loc:Tr Vocab_ReviewDue}" Click="OnReviewDue" />
+          <WrapPanel VerticalAlignment="Center">
+            <TextBlock x:Name="DueCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="LearningCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="StableCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="UnpracticedCountText" Style="{StaticResource HealthCount}" />
+          </WrapPanel>
+        </DockPanel>
+        <StackPanel Margin="0,5,0,3" Visibility="{Binding Visibility, ElementName=VocabMainGrid}">
+          <ItemsControl x:Name="ForecastBars" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="11.5"
+                        AutomationProperties.Name="{Binding Text, ElementName=ForecastSummary}" UseLayoutRounding="True">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Rows="1" Columns="7" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Stretch">
+                  <TextBlock Text="{Binding Count}" HorizontalAlignment="Center" Margin="0,0,0,2" />
+                  <Border Height="{Binding BarHeight}" CornerRadius="3" MaxWidth="48" Margin="6,0,6,2">
+                    <Border.Style>
+                      <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Ui.Border}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsPeak}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource Ui.Accent}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Count}" Value="">
+                            <Setter Property="Opacity" Value="0.5" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Border.Style>
+                  </Border>
+                  <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="ForecastSummary" Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"
+                     FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
     <TextBlock x:Name="ReadOnlyNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Vocab_ReadOnlyNotice}" />
     <TextBlock x:Name="SetAsideNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" />
 
+    <!-- R3 offline 3-sentence review panel -->
+    <Border x:Name="ReviewPanel" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,10" Padding="16,12"
+            MaxHeight="332" Background="{DynamicResource Popup.Surface}" CornerRadius="10"
+            BorderBrush="{DynamicResource Popup.Border}" BorderThickness="1" TextElement.Foreground="{DynamicResource Popup.Text}">
+      <DockPanel>
+        <TextBlock x:Name="ReviewReadOnlyBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,6" FontSize="11.5"
+                   TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Review_ReadOnly}" />
+        <Grid>
+          <DockPanel x:Name="ReviewQuestionPanel">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
+              <Button x:Name="ReviewCloseButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                      Padding="9,3" FontSize="12" Content="{loc:Tr Review_Close}" ToolTip="Esc"
+                      AutomationProperties.Name="{loc:Tr Review_Close}" Click="OnReviewClose" />
+              <Border DockPanel.Dock="Left" VerticalAlignment="Center" Background="{DynamicResource Popup.AccentSoft}"
+                      BorderBrush="{DynamicResource Popup.PinnedBorder}" BorderThickness="1" CornerRadius="12" Padding="10,2">
+                <TextBlock x:Name="ReviewModeText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Popup.Accent}" />
+              </Border>
+              <StackPanel x:Name="ReviewSteps" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,8,0" />
+              <TextBlock x:Name="ReviewHeaderText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"
+                         Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" />
+            </DockPanel>
+
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+              <WrapPanel DockPanel.Dock="Left">
+                <Button x:Name="ReviewRevealButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Reveal}"
+                        AutomationProperties.Name="{loc:Tr Review_Reveal}" Click="OnReviewReveal" Margin="0,0,7,0" ToolTip="Space / Enter" />
+                <Button x:Name="ReviewRememberButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Remember}"
+                        AutomationProperties.Name="{loc:Tr Review_Remember}" Click="OnReviewRemember" Visibility="Collapsed" Margin="0,0,7,0" ToolTip="1 / R" />
+                <Button x:Name="ReviewAgainButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Again}"
+                        AutomationProperties.Name="{loc:Tr Review_Again}" Click="OnReviewAgain" Visibility="Collapsed" Margin="0,0,7,0" ToolTip="2 / A" />
+                <Button x:Name="ReviewSkipButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Skip}"
+                        AutomationProperties.Name="{loc:Tr Review_Skip}" Click="OnReviewSkip" ToolTip="S" />
+              </WrapPanel>
+              <TextBlock x:Name="ReviewKeysText" VerticalAlignment="Center" HorizontalAlignment="Right" TextWrapping="Wrap"
+                         Margin="10,0,0,0" TextAlignment="Right" FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}" />
+            </DockPanel>
+            <TextBlock x:Name="ReviewErrorText" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12"
+                       TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" AutomationProperties.LiveSetting="Assertive" />
+            <TextBlock x:Name="ReviewSpeechNotice" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12"
+                       TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" AutomationProperties.LiveSetting="Polite" />
+
+            <!-- Only long prompts and answers scroll. Keep the actions within reach. -->
+            <ScrollViewer x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <DockPanel>
+                  <Button x:Name="ReviewSpeakButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                          Content="&#xE767;" FontFamily="{StaticResource Icon.FontFamily}" FontSize="14" Padding="8,5"
+                          VerticalAlignment="Top" Margin="10,0,0,0" Click="OnReviewSpeak" ToolTip="{loc:Tr Review_Speak}"
+                          AutomationProperties.Name="{loc:Tr Review_Speak}" />
+                  <TextBlock x:Name="ReviewPromptText" FontSize="18" LineHeight="28" TextWrapping="Wrap" Margin="0,0,0,2"
+                             Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+                <Border x:Name="ReviewAnswerPanel" Visibility="Collapsed" Padding="12,8" Margin="0,8,0,0" CornerRadius="5"
+                        Background="{DynamicResource Popup.SurfaceAlt}" BorderBrush="{DynamicResource Popup.Accent}" BorderThickness="2.5,0,0,0">
+                  <StackPanel>
+                    <TextBlock x:Name="ReviewMeaningText" FontSize="15" LineHeight="22" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="ReviewEvidenceText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Foreground="{DynamicResource Popup.TextSecondary}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+
+          <StackPanel x:Name="ReviewSummaryPanel" Visibility="Collapsed">
+            <TextBlock Text="{loc:Tr Review_Complete}" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+            <UniformGrid Columns="3" Margin="0,10,0,14" MaxWidth="470">
+              <StackPanel>
+                <TextBlock x:Name="ReviewRememberedCount" Style="{StaticResource ReviewCount}" Foreground="{DynamicResource Ui.Success}" />
+                <TextBlock Text="{loc:Tr Review_Remembered}" Style="{StaticResource ReviewCountLabel}" />
+              </StackPanel>
+              <Border BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="1,0">
+                <StackPanel>
+                  <TextBlock x:Name="ReviewPracticeCount" Style="{StaticResource ReviewCount}" Foreground="{DynamicResource Popup.Accent}" />
+                  <TextBlock Text="{loc:Tr Review_Again}" Style="{StaticResource ReviewCountLabel}" />
+                </StackPanel>
+              </Border>
+              <StackPanel>
+                <TextBlock x:Name="ReviewSkippedCount" Style="{StaticResource ReviewCount}" />
+                <TextBlock Text="{loc:Tr Review_Skipped}" Style="{StaticResource ReviewCountLabel}" />
+              </StackPanel>
+            </UniformGrid>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <Button x:Name="ReviewAnotherRoundButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_AnotherRound}"
+                      AutomationProperties.Name="{loc:Tr Review_AnotherRound}" Click="OnReviewStart" ToolTip="Enter / R" Margin="0,0,8,0" />
+              <Button x:Name="ReviewSummaryCloseButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Close}"
+                      AutomationProperties.Name="{loc:Tr Review_Close}" Click="OnReviewClose" ToolTip="Esc" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </DockPanel>
+    </Border>
+
     <!-- List: a header row and the entries; the columns are the same fixed widths in both, the two text columns share the rest. -->
-    <Grid>
+    <Grid x:Name="VocabMainGrid">
       <Grid.RowDefinitions>
         <RowDefinition Height="*" MinHeight="90" />
         <RowDefinition Height="Auto" />

@@ -221,15 +221,23 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
 
   const emptyReview = () => ({ right: 0, wrong: 0, lastAt: "" });
 
+  function splitsSurrogatePair(text, index) {
+    if (typeof text !== "string" || !Number.isInteger(index) || index <= 0 || index >= text.length) return false;
+    const prev = text.charCodeAt(index - 1);
+    const next = text.charCodeAt(index);
+    return prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+  }
+
   /**
    * Checks a context (the sentence a word was met in) that came in a message: { text, start, end, evidence }. Null
    * when it cannot be stored: a text that is blank or over 600 characters, start and end that are not integers with
-   * 0 <= start < end <= text.length, more than 3 evidence phrases or a phrase over 80 characters.
+   * 0 <= start < end <= text.length or that split a UTF-16 surrogate pair, more than 3 evidence phrases or a phrase over 80 characters.
    */
   function sanitizeContext(raw) {
     if (!isObject(raw) || typeof raw.text !== "string" || raw.text.trim() === "" || raw.text.length > MAX_CONTEXT_TEXT) return null;
     const { start, end } = raw;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end || end > raw.text.length) return null;
+    if (splitsSurrogatePair(raw.text, start) || splitsSurrogatePair(raw.text, end)) return null;
     let evidence = [];
     if (raw.evidence !== undefined && raw.evidence !== null) {
       if (!Array.isArray(raw.evidence) || raw.evidence.length > MAX_EVIDENCE) return null;
@@ -777,6 +785,230 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     return out;
   }
 
+  const CLOZE_BLANK = "____";
+
+  function isValidReviewContext(ctx) {
+    return (
+      isObject(ctx) &&
+      typeof ctx.text === "string" &&
+      !isBlank(ctx.text) &&
+      Number.isInteger(ctx.start) &&
+      Number.isInteger(ctx.end) &&
+      ctx.start >= 0 &&
+      ctx.start < ctx.end &&
+      ctx.end <= ctx.text.length &&
+      !splitsSurrogatePair(ctx.text, ctx.start) &&
+      !splitsSurrogatePair(ctx.text, ctx.end)
+    );
+  }
+
+  function contextAddedMs(ctx) {
+    const raw = ctx && typeof ctx.addedAt === "string" ? ctx.addedAt : "";
+    if (isBlank(raw)) return -Infinity;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : -Infinity;
+  }
+
+  // Picks the valid context with the newest addedAt; equal timestamps preserve storage order.
+  // Invalid newer contexts are skipped without altering stored data.
+  function latestValidReviewContext(entry) {
+    if (!isObject(entry) || entry.kind !== "word" || !Array.isArray(entry.contexts)) return null;
+    let best = null;
+    let bestMs = -Infinity;
+    for (const ctx of entry.contexts) {
+      if (!isValidReviewContext(ctx)) continue;
+      const ms = contextAddedMs(ctx);
+      if (best === null || ms > bestMs) {
+        best = ctx;
+        bestMs = ms;
+      }
+    }
+    return best;
+  }
+
+  function lastReviewedMs(entry) {
+    const raw = entry && isObject(entry.review) ? entry.review.lastAt : "";
+    if (typeof raw !== "string" || isBlank(raw)) return -Infinity;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : -Infinity;
+  }
+
+  function compareOrdinal(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  /**
+   * Deterministic cross-platform R3 3-sentence offline review selector (exact parity with Desktop ContextReviewPlanner).
+   * Selects up to maxQuestions (default 3) distinct senses with valid context sentences:
+   * 1) one sense with wrong > 0, 2) one unpracticed sense (right === 0 && wrong === 0), 3) oldest lastAt remaining.
+   * Within each bucket: oldest lastAt first (empty earliest), tie-breaking by ordinal id.
+   * Q1 & Q3 (indices 0, 2) use mode "meaning"; Q2 (index 1) uses mode "cloze" blanking [start, end) as "____".
+   */
+  function planReviewRound(entries, maxQuestions = 3) {
+    const limit = Math.max(1, Number.isInteger(maxQuestions) ? maxQuestions : 3);
+    const eligible = [];
+    for (const e of Array.isArray(entries) ? entries : []) {
+      if (!isObject(e) || typeof e.id !== "string" || isBlank(e.id)) continue;
+      const ctx = latestValidReviewContext(e);
+      if (!ctx) continue;
+      eligible.push({ entry: e, ctx: ctx, lastMs: lastReviewedMs(e) });
+    }
+    if (eligible.length === 0) return { questions: [], isContextRound: true, availableContextCount: 0 };
+
+    eligible.sort((a, b) => (a.lastMs !== b.lastMs ? a.lastMs - b.lastMs : compareOrdinal(a.entry.id, b.entry.id)));
+
+    const chosen = [];
+    const chosenIds = new Set();
+    const tryPick = (pred) => {
+      if (chosen.length >= limit) return;
+      for (const item of eligible) {
+        if (chosenIds.has(item.entry.id) || !pred(item)) continue;
+        chosen.push(item);
+        chosenIds.add(item.entry.id);
+        return;
+      }
+    };
+
+    tryPick((x) => ((x.entry.review && x.entry.review.wrong) || 0) > 0);
+    tryPick((x) => ((x.entry.review && x.entry.review.right) || 0) === 0 && ((x.entry.review && x.entry.review.wrong) || 0) === 0);
+    for (const item of eligible) {
+      if (chosen.length >= limit) break;
+      if (!chosenIds.has(item.entry.id)) {
+        chosenIds.add(item.entry.id);
+        chosen.push(item);
+      }
+    }
+
+    const questions = chosen.map((item, i) => {
+      const mode = i === 1 ? "cloze" : "meaning";
+      const surface = item.ctx.text.slice(item.ctx.start, item.ctx.end);
+      const promptText =
+        mode === "cloze"
+          ? item.ctx.text.slice(0, item.ctx.start) + CLOZE_BLANK + item.ctx.text.slice(item.ctx.end)
+          : item.ctx.text;
+      return {
+        entryId: item.entry.id,
+        term: item.entry.text,
+        surface: surface,
+        meaning: str(item.entry.meaning),
+        mode: mode,
+        isContextQuestion: true,
+        sentence: item.ctx.text,
+        start: item.ctx.start,
+        end: item.ctx.end,
+        evidence: Array.isArray(item.ctx.evidence) ? item.ctx.evidence.slice() : [],
+        promptText: promptText
+      };
+    });
+
+    return { questions: questions, isContextRound: true, availableContextCount: eligible.length };
+  }
+
+  function planLegacyFlipRound(entries, maxQuestions = 3) {
+    const limit = Math.max(1, Number.isInteger(maxQuestions) ? maxQuestions : 3);
+    const list = (Array.isArray(entries) ? entries : [])
+      .filter((e) => isObject(e) && typeof e.id === "string" && !isBlank(e.id) && !latestValidReviewContext(e))
+      .map((e) => ({ entry: e, lastMs: lastReviewedMs(e) }))
+      .sort((a, b) => (a.lastMs !== b.lastMs ? a.lastMs - b.lastMs : compareOrdinal(a.entry.id, b.entry.id)))
+      .slice(0, limit)
+      .map(({ entry }) => ({
+        entryId: entry.id,
+        term: entry.text,
+        surface: entry.text,
+        meaning: str(entry.meaning) || str(entry.translation),
+        mode: "legacyFlip",
+        isContextQuestion: false,
+        sentence: "",
+        start: 0,
+        end: 0,
+        evidence: [],
+        promptText: entry.text
+      }));
+    return { questions: list, isContextRound: false, availableContextCount: 0 };
+  }
+
+  function createReviewSession(round, opts = {}) {
+    const questions = Array.isArray(round && round.questions) ? round.questions.slice() : [];
+    const readOnly = Boolean(opts.readOnly);
+    const onRecord = typeof opts.recordReview === "function" ? opts.recordReview : () => ({ ok: false, reason: "failed" });
+    const onReloadBeforeRetry = typeof opts.reloadBeforeRetry === "function" ? opts.reloadBeforeRetry : null;
+    const ratedIds = new Set();
+    let index = 0;
+    let revealed = false;
+    let lastSaveFailed = false;
+    let rememberedCount = 0;
+    let practiceAgainCount = 0;
+    let skippedCount = 0;
+
+    return {
+      get isReadOnly() { return readOnly; },
+      get countsTowardHistory() { return !readOnly; },
+      get totalCount() { return questions.length; },
+      get currentIndex() { return index; },
+      get isFinished() { return index >= questions.length; },
+      get isRevealed() { return revealed; },
+      get lastSaveFailed() { return lastSaveFailed; },
+      get rememberedCount() { return rememberedCount; },
+      get practiceAgainCount() { return practiceAgainCount; },
+      get skippedCount() { return skippedCount; },
+      get currentQuestion() { return index < questions.length ? questions[index] : null; },
+      reveal() {
+        if (index >= questions.length) return false;
+        revealed = true;
+        return true;
+      },
+      rate(remembered) {
+        if (index >= questions.length) return "noActiveQuestion";
+        const q = questions[index];
+        if (!revealed) return "notRevealed";
+        if (ratedIds.has(q.entryId)) return "alreadyRated";
+        if (readOnly) {
+          ratedIds.add(q.entryId);
+          if (remembered) rememberedCount++; else practiceAgainCount++;
+          lastSaveFailed = false;
+          index++;
+          revealed = false;
+          return "readOnlyPracticed";
+        }
+        if (lastSaveFailed && onReloadBeforeRetry) onReloadBeforeRetry();
+        const res = onRecord(q.entryId, Boolean(remembered));
+        if (res && res.ok) {
+          ratedIds.add(q.entryId);
+          if (remembered) rememberedCount++; else practiceAgainCount++;
+          lastSaveFailed = false;
+          index++;
+          revealed = false;
+          return "recorded";
+        }
+        if (res && res.reason === "missing") {
+          questions.splice(index, 1);
+          lastSaveFailed = false;
+          revealed = false;
+          return "missing";
+        }
+        if (res && res.reason === "readOnly") {
+          lastSaveFailed = false;
+          return "readOnlyPracticed";
+        }
+        lastSaveFailed = true;
+        return "saveFailed";
+      },
+      skip() {
+        if (index >= questions.length) return false;
+        skippedCount++;
+        lastSaveFailed = false;
+        index++;
+        revealed = false;
+        return true;
+      },
+      close() {
+        index = questions.length;
+        revealed = false;
+        lastSaveFailed = false;
+      }
+    };
+  }
+
   const api = {
     SCHEMA_VERSION,
     MAX_ENTRIES,
@@ -818,6 +1050,11 @@ const UPGRADE_BACKUP_PREFIX = "vocabularyBackup-v1-";
     addSense,
     addContext,
     recordReview,
+    splitsSurrogatePair,
+    planReviewRound,
+    planLegacyFlipRound,
+    createReviewSession,
+    CLOZE_BLANK,
     removeIds,
     clear,
     makeBackup,

@@ -70,11 +70,18 @@ The file is saved only where you choose in the Save dialog; nothing is uploaded.
    Ctrl + mouse wheel over a card changes the text size (remembered). The star on a card adds it to the
    vocabulary book (see below).
 
-Optional fallback: `Alt+Q` (configurable, can be disabled) asks for a translation on demand. If
-UI Automation cannot read the selection, this — and only this — sends a single Ctrl+C and
-translates the copied text, then puts your previous clipboard text back (kept out of Windows
-clipboard history and the cloud clipboard; non-text content is left untouched). Automatic mode never
-touches the clipboard.
+The finished card shows the number of English words or, for other scripts, characters. A long
+drag that returns just one word gets one extra UI Automation read. If the count still looks wrong,
+keep the source window active and select **Re-read via Ctrl+C** on the card. This explicitly copies
+the selection once. The card compares the copied text with the original and translates it if it changed.
+Pinned cards and clipboard results do not offer this button.
+
+The optional shortcut `Alt+Q` first tries UI Automation and sends Ctrl+C only if it cannot read a
+selection. Both explicit copy paths try to restore previous clipboard text. Non-text content such
+as an image may be replaced. Automatic translation never copies anything.
+
+If the service reports a length limit, the card offers a retry. When a stream closes without a
+completion signal, the card flags the answer as unconfirmed. Neither result is cached.
 
 ### Screen snip: how the image is read
 

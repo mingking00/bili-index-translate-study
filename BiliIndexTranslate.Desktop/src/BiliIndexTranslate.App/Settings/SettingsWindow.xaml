@@ -4,14 +4,40 @@
         xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
         Title="{loc:Tr Settings_Title}"
         Style="{StaticResource UiWindow}"
-        Width="480" SizeToContent="Height" MaxHeight="860"
-        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Width="580" Height="720" MinWidth="520" MinHeight="480"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         ShowInTaskbar="True">
   <Window.Resources>
     <Style TargetType="TextBox" BasedOn="{StaticResource UiTextBox}" />
     <Style TargetType="PasswordBox" BasedOn="{StaticResource UiPasswordBox}" />
+    <Style TargetType="Slider" BasedOn="{StaticResource UiHorizontalSlider}" />
     <Style TargetType="CheckBox" BasedOn="{StaticResource UiCheckBox}" />
     <Style TargetType="ComboBox" BasedOn="{StaticResource UiComboBox}" />
+    <Style x:Key="SectionJump" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="2,2" />
+      <Setter Property="Background" Value="{DynamicResource Ui.Panel}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Pill" CornerRadius="13" BorderThickness="1" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+              <ContentPresenter HorizontalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Popup.Hover}" />
+                <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <DockPanel>
     <!-- Action bar -->
@@ -23,246 +49,305 @@
           <Button x:Name="SaveButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Save}" Margin="0,0,8,0" Click="OnSave" />
           <Button x:Name="SaveTestButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Settings_SaveAndTest}" Click="OnSaveAndTest" IsDefault="True" />
         </StackPanel>
-        <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
+        <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" />
       </DockPanel>
     </Border>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,6,18,14">
-      <StackPanel>
-        <!-- Reading -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupReading}" />
-        <CheckBox x:Name="AutoTranslateBox" Content="{loc:Tr Settings_AutoTranslate}" />
-        <Grid Margin="0,4,0,0">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TranslateInto}" />
-          <ComboBox x:Name="TargetLanguageBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
-          <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SourceLanguage}" />
-          <ComboBox x:Name="SourceLanguageBox" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
-          <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SourceHelp}" Margin="0,0,0,4" />
-          <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextSize}" />
-          <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-            <Slider x:Name="TextScaleSlider" Minimum="0.8" Maximum="1.6" TickFrequency="0.1" IsSnapToTickEnabled="True" Width="180" VerticalAlignment="Center" ValueChanged="OnTextScaleChanged" />
-            <TextBlock x:Name="TextScaleLabel" Margin="10,0,0,0" VerticalAlignment="Center" Width="44" />
-            <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Reset}" Padding="8,2" Click="OnResetTextScale" />
-          </StackPanel>
-          <TextBlock Grid.Row="4" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Appearance}" />
-          <ComboBox x:Name="ThemeBox" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
-            <ComboBoxItem Content="{loc:Tr Settings_ThemeSystem}" />
-            <ComboBoxItem Content="{loc:Tr Settings_ThemeLight}" />
-            <ComboBoxItem Content="{loc:Tr Settings_ThemeDark}" />
-          </ComboBox>
-          <TextBlock Grid.Row="5" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_EditableFields}" />
-          <ComboBox x:Name="EditablePolicyBox" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" MinWidth="260">
-            <ComboBoxItem Content="{loc:Tr Settings_EditableSkipSingle}" />
-            <ComboBoxItem Content="{loc:Tr Settings_EditableSkipAll}" />
-            <ComboBoxItem Content="{loc:Tr Settings_EditableAll}" />
-          </ComboBox>
-          <TextBlock Grid.Row="6" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_UiLanguage}" />
-          <ComboBox x:Name="UiLanguageBox" Grid.Row="6" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
-            <ComboBoxItem Content="{loc:Tr Settings_UiLanguageAuto}" />
-            <ComboBoxItem Content="English" />
-            <ComboBoxItem Content="简体中文" />
-          </ComboBox>
-        </Grid>
-        <CheckBox x:Name="ShowOriginalBox" Content="{loc:Tr Settings_ShowOriginal}" />
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_WheelHint}" />
-
-        <!-- Service -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupService}" />
-        <Grid Margin="0,0,0,6">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ApiFormat}" />
-          <ComboBox x:Name="ApiFormatBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="260" SelectionChanged="OnApiFormatChanged">
-            <ComboBoxItem Content="{loc:Tr Settings_FormatOpenAi}" />
-            <ComboBoxItem Content="{loc:Tr Settings_FormatDeeplx}" />
-            <ComboBoxItem Content="{loc:Tr Settings_FormatCustom}" />
-          </ComboBox>
-        </Grid>
-        <DockPanel Margin="0,0,0,3">
-          <Button x:Name="RestoreDefaultButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_RestoreDefaultEndpoint}" Padding="8,2" Click="OnRestoreDefaultEndpoint" />
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Endpoint}" />
-        </DockPanel>
-        <Grid>
-          <TextBox x:Name="EndpointBox" TextChanged="OnEndpointInputChanged" />
-          <TextBlock x:Name="EndpointPlaceholder" IsHitTestVisible="False" Focusable="False" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
-        </Grid>
-        <TextBlock x:Name="EndpointMismatchText" Style="{StaticResource HintText}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_EndpointHelp}" />
-
-        <!-- Custom JSON API template -->
-        <StackPanel x:Name="CustomPanel" Visibility="Collapsed" Margin="0,8,0,0">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="120" />
-              <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Preset}" />
-            <ComboBox x:Name="CustomPresetBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" MinWidth="260" Margin="0,3" SelectionChanged="OnCustomPresetChanged" />
-            <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_DisplayName}" />
-            <TextBox x:Name="CustomNameBox" Grid.Row="1" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" />
-            <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Method}" />
-            <ComboBox x:Name="CustomMethodBox" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Left" MinWidth="90" Margin="0,3">
-              <ComboBoxItem Content="POST" />
-              <ComboBoxItem Content="GET" />
-            </ComboBox>
-          </Grid>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Headers}" Margin="0,6,0,3" />
-          <TextBox x:Name="CustomHeadersBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="44" FontFamily="Consolas" FontSize="12" />
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Body}" Margin="0,6,0,3" />
-          <TextBox x:Name="CustomBodyBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="58" FontFamily="Consolas" FontSize="12" />
-          <Grid Margin="0,6,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="120" />
-              <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ResultPath}" />
-            <TextBox x:Name="CustomResultPathBox" Grid.Row="0" Grid.Column="1" Margin="0,3" FontFamily="Consolas" FontSize="12" />
-            <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ErrorPath}" />
-            <TextBox x:Name="CustomErrorPathBox" Grid.Row="1" Grid.Column="1" Margin="0,3" FontFamily="Consolas" FontSize="12" />
-          </Grid>
-          <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_PlaceholdersHelp}" />
-        </StackPanel>
-        <Grid Margin="0,8,0,0">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ApiKey}" Margin="0,0,0,3" />
-          <PasswordBox x:Name="ApiKeyBox" Grid.Row="1" Grid.Column="0" />
-          <TextBox x:Name="ApiKeyPlainBox" Grid.Row="1" Grid.Column="0" Visibility="Collapsed" />
-          <Button x:Name="RevealKeyButton" Grid.Row="1" Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_Show}" Margin="6,0,0,0" Padding="8,3" Click="OnRevealKey" />
-        </Grid>
-        <Grid Margin="0,8,0,0">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Model}" />
-          <ComboBox x:Name="ModelBox" Grid.Column="1" IsEditable="True" HorizontalAlignment="Left" MinWidth="220" />
-        </Grid>
-        <Grid Margin="0,6,0,0">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_VisionModel}" />
-          <ComboBox x:Name="VisionModelBox" Grid.Column="1" IsEditable="True" HorizontalAlignment="Left" MinWidth="220" />
-        </Grid>
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_VisionHelp}" />
-        <Grid Margin="0,6,0,0">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_VisionMode}" />
-          <ComboBox x:Name="VisionModeBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="220">
-            <ComboBoxItem Content="{loc:Tr Settings_VisionModeAuto}" />
-            <ComboBoxItem Content="{loc:Tr Settings_VisionModeLocal}" />
-            <ComboBoxItem Content="{loc:Tr Settings_VisionModeCloud}" />
-          </ComboBox>
-        </Grid>
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_VisionModeHelp}" />
-        <CheckBox x:Name="RelayBox" Content="{loc:Tr Settings_UseRelay}" Margin="0,8,0,2" Checked="OnRelayToggled" Unchecked="OnRelayToggled" />
-        <TextBox x:Name="RelayBox2" Margin="0,2,0,0" TextChanged="OnEndpointInputChanged" />
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_RelayHelp}" />
-
-        <!-- Glossary & No-Translate -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupGlossary}" />
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_GlossaryHelp}" Margin="0,0,0,4" />
-        <TextBox x:Name="GlossaryBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="84" FontFamily="Consolas" FontSize="12" TextChanged="OnGlossaryTextChanged" />
-        <TextBlock x:Name="GlossaryTryLabel" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_GlossaryTryLabel}" Margin="0,8,0,2" />
-        <TextBox x:Name="GlossaryTryBox" TextChanged="OnGlossaryTextChanged" AutomationProperties.LabeledBy="{Binding ElementName=GlossaryTryLabel}" />
-        <TextBlock x:Name="GlossaryTryResult" Style="{StaticResource HintText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-
-        <!-- Applications -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupApps}" />
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_AppsHelp}" Margin="0,0,0,4" />
-        <ItemsControl x:Name="ExcludedList">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <DockPanel Margin="0,2">
-                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Remove}" Padding="8,2" Tag="{Binding}" Click="OnRemoveExcluded" />
-                <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+    <WrapPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="10,10,10,8">
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_GroupReading}" Tag="{Binding ElementName=ReadingCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_GroupService}" Tag="{Binding ElementName=ServiceCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_JumpGlossary}" Tag="{Binding ElementName=GlossaryCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_JumpApps}" Tag="{Binding ElementName=AppsCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_JumpShortcuts}" Tag="{Binding ElementName=ShortcutsCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_JumpUpdates}" Tag="{Binding ElementName=UpdatesCard}" Click="OnJump" />
+      <Button Style="{StaticResource SectionJump}" Content="{loc:Tr Settings_GroupAdvanced}" Tag="{Binding ElementName=AdvancedCard}" Click="OnJump" />
+    </WrapPanel>
+    <ScrollViewer x:Name="SectionScroll" Style="{StaticResource ThinScrollViewer}" Padding="16,2,12,0">
+      <StackPanel x:Name="Sections">
+        <Border x:Name="ReadingCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE8F1;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupReading}" />
+            </StackPanel>
+            <CheckBox x:Name="AutoTranslateBox" Content="{loc:Tr Settings_AutoTranslate}" />
+            <Grid Margin="0,4,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TranslateInto}" />
+              <ComboBox x:Name="TargetLanguageBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
+              <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SourceLanguage}" />
+              <ComboBox x:Name="SourceLanguageBox" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SourceHelp}" Margin="0,0,0,4" />
+              <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextSize}" />
+              <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,3">
+                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Reset}" Padding="8,2" Click="OnResetTextScale" />
+                <TextBlock DockPanel.Dock="Right" x:Name="TextScaleLabel" Margin="10,0,0,0" VerticalAlignment="Center" Width="44" />
+                <Slider x:Name="TextScaleSlider" Minimum="0.8" Maximum="1.6" TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnTextScaleChanged" />
               </DockPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <DockPanel Margin="0,4,0,0">
-          <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Add}" Padding="10,3" Margin="6,0,0,0" Click="OnAddExcluded" />
-          <TextBox x:Name="NewExcludedBox" />
-        </DockPanel>
+              <TextBlock Grid.Row="4" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Appearance}" />
+              <ComboBox x:Name="ThemeBox" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
+                <ComboBoxItem Content="{loc:Tr Settings_ThemeSystem}" />
+                <ComboBoxItem Content="{loc:Tr Settings_ThemeLight}" />
+                <ComboBoxItem Content="{loc:Tr Settings_ThemeDark}" />
+              </ComboBox>
+              <TextBlock Grid.Row="5" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_EditableFields}" />
+              <ComboBox x:Name="EditablePolicyBox" Grid.Row="5" Grid.Column="1" Margin="0,3" MinWidth="260">
+                <ComboBoxItem Content="{loc:Tr Settings_EditableSkipSingle}" />
+                <ComboBoxItem Content="{loc:Tr Settings_EditableSkipAll}" />
+                <ComboBoxItem Content="{loc:Tr Settings_EditableAll}" />
+              </ComboBox>
+              <TextBlock Grid.Row="6" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_UiLanguage}" />
+              <ComboBox x:Name="UiLanguageBox" Grid.Row="6" Grid.Column="1" HorizontalAlignment="Left" Margin="0,3">
+                <ComboBoxItem Content="{loc:Tr Settings_UiLanguageAuto}" />
+                <ComboBoxItem Content="English" />
+                <ComboBoxItem Content="简体中文" />
+              </ComboBox>
+            </Grid>
+            <CheckBox x:Name="ShowOriginalBox" Content="{loc:Tr Settings_ShowOriginal}" />
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_WheelHint}" />
+          </StackPanel>
+        </Border>
 
-        <!-- Fallback & Vision Snip shortcuts -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupShortcuts}" />
-        <CheckBox x:Name="SnipHotkeyEnabledBox" Content="{loc:Tr Settings_SnipEnable}" />
-        <DockPanel Margin="0,2,0,6">
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SnipShortcut}" Width="120" />
-          <TextBox x:Name="SnipHotkeyBox" Width="140" HorizontalAlignment="Left" />
-        </DockPanel>
-        <TextBlock x:Name="SnipHotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SnipHelp}" Margin="0,0,0,8" />
+        <Border x:Name="ServiceCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE753;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupService}" />
+            </StackPanel>
+            <Grid Margin="0,0,0,6">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ApiFormat}" />
+              <ComboBox x:Name="ApiFormatBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="260" SelectionChanged="OnApiFormatChanged">
+                <ComboBoxItem Content="{loc:Tr Settings_FormatOpenAi}" />
+                <ComboBoxItem Content="{loc:Tr Settings_FormatDeeplx}" />
+                <ComboBoxItem Content="{loc:Tr Settings_FormatCustom}" />
+              </ComboBox>
+            </Grid>
+            <DockPanel Margin="0,0,0,3">
+              <Button x:Name="RestoreDefaultButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_RestoreDefaultEndpoint}" Padding="8,2" Click="OnRestoreDefaultEndpoint" />
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Endpoint}" />
+            </DockPanel>
+            <Grid>
+              <TextBox x:Name="EndpointBox" TextChanged="OnEndpointInputChanged" />
+              <TextBlock x:Name="EndpointPlaceholder" IsHitTestVisible="False" Focusable="False" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
+            </Grid>
+            <TextBlock x:Name="EndpointMismatchText" Style="{StaticResource HintText}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_EndpointHelp}" />
 
-        <CheckBox x:Name="HotkeyEnabledBox" Content="{loc:Tr Settings_HotkeyEnable}" />
-        <DockPanel>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextShortcut}" Width="120" />
-          <TextBox x:Name="HotkeyBox" Width="140" HorizontalAlignment="Left" />
-        </DockPanel>
-        <TextBlock x:Name="HotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_HotkeyHelp}" />
+            <!-- Custom JSON API template -->
+            <StackPanel x:Name="CustomPanel" Visibility="Collapsed" Margin="0,8,0,0">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="120" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Preset}" />
+                <ComboBox x:Name="CustomPresetBox" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" MinWidth="260" Margin="0,3" SelectionChanged="OnCustomPresetChanged" />
+                <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_DisplayName}" />
+                <TextBox x:Name="CustomNameBox" Grid.Row="1" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" />
+                <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Method}" />
+                <ComboBox x:Name="CustomMethodBox" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Left" MinWidth="90" Margin="0,3">
+                  <ComboBoxItem Content="POST" />
+                  <ComboBoxItem Content="GET" />
+                </ComboBox>
+              </Grid>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Headers}" Margin="0,6,0,3" />
+              <TextBox x:Name="CustomHeadersBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="60" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" />
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Body}" Margin="0,6,0,3" />
+              <TextBox x:Name="CustomBodyBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="80" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" />
+              <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="120" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ResultPath}" />
+                <TextBox x:Name="CustomResultPathBox" Grid.Row="0" Grid.Column="1" Margin="0,3" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" />
+                <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ErrorPath}" />
+                <TextBox x:Name="CustomErrorPathBox" Grid.Row="1" Grid.Column="1" Margin="0,3" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" />
+              </Grid>
+              <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_PlaceholdersHelp}" />
+            </StackPanel>
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_ApiKey}" Margin="0,0,0,3" />
+              <PasswordBox x:Name="ApiKeyBox" Grid.Row="1" Grid.Column="0" />
+              <TextBox x:Name="ApiKeyPlainBox" Grid.Row="1" Grid.Column="0" Visibility="Collapsed" />
+              <Button x:Name="RevealKeyButton" Grid.Row="1" Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_Show}" Margin="6,0,0,0" Padding="8,3" Click="OnRevealKey" />
+            </Grid>
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_Model}" />
+              <ComboBox x:Name="ModelBox" Grid.Column="1" IsEditable="True" MinWidth="220" />
+            </Grid>
+            <Grid Margin="0,6,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_VisionModel}" />
+              <ComboBox x:Name="VisionModelBox" Grid.Column="1" IsEditable="True" MinWidth="220" />
+            </Grid>
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_VisionHelp}" />
+            <Grid Margin="0,6,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_VisionMode}" />
+              <ComboBox x:Name="VisionModeBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="220">
+                <ComboBoxItem Content="{loc:Tr Settings_VisionModeAuto}" />
+                <ComboBoxItem Content="{loc:Tr Settings_VisionModeLocal}" />
+                <ComboBoxItem Content="{loc:Tr Settings_VisionModeCloud}" />
+              </ComboBox>
+            </Grid>
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_VisionModeHelp}" />
+            <CheckBox x:Name="RelayBox" Content="{loc:Tr Settings_UseRelay}" Margin="0,8,0,2" Checked="OnRelayToggled" Unchecked="OnRelayToggled" />
+            <TextBox x:Name="RelayBox2" Margin="0,2,0,0" TextChanged="OnEndpointInputChanged" />
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_RelayHelp}" />
+          </StackPanel>
+        </Border>
 
-        <!-- Startup and updates -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupUpdates}" />
-        <CheckBox x:Name="RunAtStartupBox" Content="{loc:Tr Settings_RunAtStartup}" />
-        <CheckBox x:Name="AutoCheckUpdatesBox" Content="{loc:Tr Settings_AutoCheckUpdates}" />
-        <DockPanel Margin="0,6,0,0">
-          <Button x:Name="CheckUpdatesButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_CheckUpdates}" Padding="10,3" Margin="6,0,0,0" Click="OnCheckUpdates" />
-          <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Ui.Text}">
-            <Run Text="{loc:Tr Settings_Version}" /><Run x:Name="VersionRun" />
-          </TextBlock>
-        </DockPanel>
-        <TextBlock x:Name="UpdateResultText" Style="{StaticResource HintText}" Margin="0,4,0,0" Visibility="Collapsed" />
-        <TextBlock x:Name="UpdatesPortableText" Style="{StaticResource HintText}" Text="{loc:Tr Settings_UpdatesPortable}" Visibility="Collapsed" />
-        <TextBlock x:Name="UpdatesHelpText" Style="{StaticResource HintText}" Text="{loc:Tr Settings_UpdatesHelp}" />
+        <Border x:Name="GlossaryCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE82D;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupGlossary}" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_GlossaryHelp}" Margin="0,0,0,4" />
+            <TextBox x:Name="GlossaryBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Height="84" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" TextChanged="OnGlossaryTextChanged" />
+            <TextBlock x:Name="GlossaryTryLabel" Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_GlossaryTryLabel}" Margin="0,8,0,2" />
+            <TextBox x:Name="GlossaryTryBox" TextChanged="OnGlossaryTextChanged" AutomationProperties.LabeledBy="{Binding ElementName=GlossaryTryLabel}" />
+            <TextBlock x:Name="GlossaryTryResult" Style="{StaticResource HintText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
+        </Border>
 
-        <!-- Advanced -->
-        <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupAdvanced}" />
-        <DockPanel>
-          <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SettleDelay}" Width="120" />
-          <Slider x:Name="DelaySlider" Minimum="120" Maximum="800" TickFrequency="10" IsSnapToTickEnabled="True" Width="180" VerticalAlignment="Center" ValueChanged="OnDelayChanged" />
-          <TextBlock x:Name="DelayLabel" Margin="10,0,0,0" VerticalAlignment="Center" />
-        </DockPanel>
-        <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_SettleHelp}" />
-        <CheckBox x:Name="UiaEventsBox" Content="{loc:Tr Settings_UiaEvents}" />
-        <CheckBox x:Name="FileLoggingBox" Content="{loc:Tr Settings_FileLogging}" />
-        <TextBlock Style="{StaticResource HintText}">
-          <Run Text="{loc:Tr Settings_FilePath}" /><Run x:Name="SettingsPathRun" />
-        </TextBlock>
+        <Border x:Name="AppsCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE71D;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupApps}" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_AppsHelp}" Margin="0,0,0,4" />
+            <ItemsControl x:Name="ExcludedList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,2">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Remove}" Padding="8,2" Tag="{Binding}" Click="OnRemoveExcluded" />
+                    <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel Margin="0,4,0,0">
+              <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Common_Add}" Padding="10,3" Margin="6,0,0,0" Click="OnAddExcluded" />
+              <TextBox x:Name="NewExcludedBox" PreviewKeyDown="OnExcludedKeyDown" AutomationProperties.Name="{loc:Tr Settings_AppsHelp}" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ShortcutsCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE765;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupShortcuts}" />
+            </StackPanel>
+            <CheckBox x:Name="SnipHotkeyEnabledBox" Content="{loc:Tr Settings_SnipEnable}" />
+            <DockPanel Margin="0,2,0,6">
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SnipShortcut}" Width="120" />
+              <TextBox x:Name="SnipHotkeyBox" Width="140" HorizontalAlignment="Left" />
+            </DockPanel>
+            <TextBlock x:Name="SnipHotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_SnipHelp}" Margin="0,0,0,8" />
+
+            <CheckBox x:Name="QuickTranslateHotkeyEnabledBox" Content="{loc:Tr Settings_QuickEnable}" />
+            <DockPanel Margin="0,2,0,6">
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_QuickShortcut}" Width="120" />
+              <TextBox x:Name="QuickTranslateHotkeyBox" Width="140" HorizontalAlignment="Left"
+                       AutomationProperties.Name="{loc:Tr Settings_QuickShortcut}" />
+            </DockPanel>
+            <TextBlock x:Name="QuickTranslateHotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_QuickHelp}" Margin="0,0,0,8" />
+
+            <CheckBox x:Name="HotkeyEnabledBox" Content="{loc:Tr Settings_HotkeyEnable}" />
+            <DockPanel>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_TextShortcut}" Width="120" />
+              <TextBox x:Name="HotkeyBox" Width="140" HorizontalAlignment="Left" />
+            </DockPanel>
+            <TextBlock x:Name="HotkeyStatus" Style="{StaticResource HintText}" Text="{loc:Tr Settings_HotkeyHelp}" />
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="UpdatesCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE895;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupUpdates}" />
+            </StackPanel>
+            <CheckBox x:Name="RunAtStartupBox" Content="{loc:Tr Settings_RunAtStartup}" />
+            <CheckBox x:Name="AutoCheckUpdatesBox" Content="{loc:Tr Settings_AutoCheckUpdates}" />
+            <DockPanel Margin="0,6,0,0">
+              <Button x:Name="CheckUpdatesButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Settings_CheckUpdates}" Padding="10,3" Margin="6,0,0,0" Click="OnCheckUpdates" />
+              <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Ui.Text}">
+                <Run Text="{loc:Tr Settings_Version}" /><Run x:Name="VersionRun" />
+              </TextBlock>
+            </DockPanel>
+            <TextBlock x:Name="UpdateResultText" Style="{StaticResource HintText}" Margin="0,4,0,0" Visibility="Collapsed" />
+            <TextBlock x:Name="UpdatesPortableText" Style="{StaticResource HintText}" Text="{loc:Tr Settings_UpdatesPortable}" Visibility="Collapsed" />
+            <TextBlock x:Name="UpdatesHelpText" Style="{StaticResource HintText}" Text="{loc:Tr Settings_UpdatesHelp}" />
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="AdvancedCard" Style="{StaticResource UiSectionCard}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+              <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE713;" />
+              <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Settings_GroupAdvanced}" />
+            </StackPanel>
+            <DockPanel>
+              <TextBlock Style="{StaticResource FieldLabel}" Text="{loc:Tr Settings_SettleDelay}" Width="120" />
+              <Slider x:Name="DelaySlider" Minimum="120" Maximum="800" TickFrequency="10" IsSnapToTickEnabled="True" Width="180" VerticalAlignment="Center" ValueChanged="OnDelayChanged" />
+              <TextBlock x:Name="DelayLabel" Margin="10,0,0,0" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{loc:Tr Settings_SettleHelp}" />
+            <CheckBox x:Name="UiaEventsBox" Content="{loc:Tr Settings_UiaEvents}" />
+            <CheckBox x:Name="FileLoggingBox" Content="{loc:Tr Settings_FileLogging}" />
+            <TextBlock Style="{StaticResource HintText}">
+              <Run Text="{loc:Tr Settings_FilePath}" /><Run x:Name="SettingsPathRun" />
+            </TextBlock>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

@@ -3,6 +3,7 @@
   <!-- Warm neutral light palette. One accent only. -->
   <SolidColorBrush x:Key="Popup.Surface" Color="#FCFAF7" />
   <SolidColorBrush x:Key="Popup.SurfaceAlt" Color="#F3EFE9" />
+  <SolidColorBrush x:Key="Popup.TopHighlight" Color="#99FFFFFF" />
   <SolidColorBrush x:Key="Popup.Border" Color="#E3DDD4" />
   <SolidColorBrush x:Key="Popup.Divider" Color="#ECE7E0" />
   <SolidColorBrush x:Key="Popup.Text" Color="#2A2825" />
@@ -31,6 +32,8 @@
   <SolidColorBrush x:Key="Ui.AccentHover" Color="#B2562F" />
   <SolidColorBrush x:Key="Ui.AccentHoverText" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Ui.Control" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Ui.ClueBackground" Color="#F5E6DE" />
+  <SolidColorBrush x:Key="Ui.ClueForeground" Color="#873E22" />
   <SolidColorBrush x:Key="Ui.Success" Color="#3E7A4C" />
   <SolidColorBrush x:Key="Ui.Error" Color="#A63D2F" />
 </ResourceDictionary>

@@ -1,0 +1,163 @@
+<Window x:Class="BiliIndexTranslate.App.Vocabulary.MiniReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
+        Title="{loc:Tr Review_Title}" Style="{StaticResource UiWindow}"
+        Width="480" MinWidth="400" SizeToContent="Height" MaxHeight="520"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True" PreviewKeyDown="OnReviewKeyDown">
+  <Window.Resources>
+    <Style x:Key="ListenPill" TargetType="ToggleButton">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+      <Setter Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Popup.Border}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border CornerRadius="13" Padding="10,3" BorderThickness="1"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Trigger>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+          <Setter Property="Background" Value="{DynamicResource Popup.Hover}" />
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="ReviewCount" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="24" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="ReviewCountLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+    </Style>
+  </Window.Resources>
+
+  <Border x:Name="ReviewPanel" Margin="12" Padding="18,16"
+          Background="{DynamicResource Popup.Surface}" CornerRadius="10"
+          BorderBrush="{DynamicResource Popup.Border}" BorderThickness="1" TextElement.Foreground="{DynamicResource Popup.Text}">
+    <DockPanel>
+      <TextBlock x:Name="ReviewReadOnlyBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,6" FontSize="11.5"
+                 TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Review_ReadOnly}" />
+      <TextBlock x:Name="ReviewErrorText" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12"
+                 TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" AutomationProperties.LiveSetting="Assertive" />
+      <Grid>
+        <DockPanel x:Name="ReviewQuestionPanel">
+          <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+            <Button x:Name="ReviewCloseButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                    Padding="9,3" FontSize="12" Content="{loc:Tr Review_Close}" ToolTip="Esc"
+                    AutomationProperties.Name="{loc:Tr Review_Close}" Click="OnReviewClose" />
+            <ToggleButton x:Name="BlindListenButton" DockPanel.Dock="Right" Margin="0,0,8,0" Style="{StaticResource ListenPill}"
+                          Content="{loc:Tr Review_BlindListen}" ToolTip="{loc:Tr Review_BlindListenTip}"
+                          AutomationProperties.Name="{loc:Tr Review_BlindListen}" AutomationProperties.AcceleratorKey="L"
+                          Click="OnBlindListen" />
+            <Border DockPanel.Dock="Left" VerticalAlignment="Center" Background="{DynamicResource Popup.AccentSoft}"
+                    BorderBrush="{DynamicResource Popup.PinnedBorder}" BorderThickness="1" CornerRadius="12" Padding="10,2">
+              <TextBlock x:Name="ReviewModeText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Popup.Accent}" />
+            </Border>
+          </DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0,7,0,12">
+            <StackPanel x:Name="ReviewSteps" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,5,0" />
+            <TextBlock x:Name="ReviewHeaderText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"
+                       Foreground="{DynamicResource Popup.TextSecondary}" TextWrapping="Wrap" />
+          </DockPanel>
+
+          <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+            <WrapPanel>
+              <Button x:Name="ReviewRevealButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Reveal}"
+                      AutomationProperties.Name="{loc:Tr Review_Reveal}" Click="OnReviewReveal" Margin="0,0,7,0" ToolTip="Space / Enter" />
+              <Button x:Name="ReviewRememberButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_Remember}"
+                      AutomationProperties.Name="{loc:Tr Review_Remember}" Click="OnReviewRemember" Visibility="Collapsed" Margin="0,0,7,0" ToolTip="1 / R" />
+              <Button x:Name="ReviewAgainButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Again}"
+                      AutomationProperties.Name="{loc:Tr Review_Again}" Click="OnReviewAgain" Visibility="Collapsed" Margin="0,0,7,0" ToolTip="2 / A" />
+              <Button x:Name="ReviewSkipButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Skip}"
+                      AutomationProperties.Name="{loc:Tr Review_Skip}" Click="OnReviewSkip" ToolTip="S" />
+            </WrapPanel>
+            <TextBlock x:Name="ReviewKeysText" TextWrapping="Wrap"
+                       Margin="0,8,0,0" FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}" />
+          </StackPanel>
+          <TextBlock x:Name="ReviewSpeechNotice" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{DynamicResource Ui.Error}" AutomationProperties.LiveSetting="Polite" />
+
+          <!-- Only long prompts and answers scroll. Keep the actions within reach. -->
+          <ScrollViewer x:Name="ReviewScroll" Style="{StaticResource ThinScrollViewer}" Focusable="True">
+            <StackPanel>
+              <DockPanel>
+                <Button x:Name="ReviewSpeakButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                        Content="&#xE767;" FontFamily="{StaticResource Icon.FontFamily}" FontSize="14" Padding="8,5"
+                        VerticalAlignment="Top" Margin="10,0,0,0" Click="OnReviewSpeak" ToolTip="{loc:Tr Review_Speak}"
+                        AutomationProperties.Name="{loc:Tr Review_Speak}" />
+                <Border x:Name="ListeningCard" DockPanel.Dock="Top" Visibility="Collapsed" Padding="14,12" CornerRadius="6"
+                        Background="{DynamicResource Popup.SurfaceAlt}" BorderBrush="{DynamicResource Popup.Accent}" BorderThickness="3,0,0,0">
+                  <StackPanel>
+                    <TextBlock Text="{loc:Tr Review_ListenTitle}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{loc:Tr Review_ListenHint}" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Popup.TextSecondary}" />
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="ReviewPromptText" FontSize="18" LineHeight="28" TextWrapping="Wrap" Margin="0,0,0,2"
+                           Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+              </DockPanel>
+              <Border x:Name="ReviewAnswerPanel" Visibility="Collapsed" Padding="12,8" Margin="0,8,0,0" CornerRadius="5"
+                      Background="{DynamicResource Popup.SurfaceAlt}" BorderBrush="{DynamicResource Popup.Accent}" BorderThickness="2.5,0,0,0">
+                <StackPanel>
+                  <TextBlock x:Name="ReviewMeaningText" FontSize="15" LineHeight="22" FontWeight="SemiBold" TextWrapping="Wrap"
+                             Foreground="{DynamicResource Popup.Text}" AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock x:Name="ReviewEvidenceText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                             Foreground="{DynamicResource Popup.TextSecondary}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+
+        <StackPanel x:Name="ReviewSummaryPanel" Visibility="Collapsed">
+          <TextBlock x:Name="ReviewSummaryTitle" Text="{loc:Tr Review_Complete}" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite" />
+          <UniformGrid x:Name="ReviewTotals" Columns="3" Margin="0,10,0,14" MaxWidth="470">
+            <StackPanel>
+              <TextBlock x:Name="ReviewRememberedCount" Style="{StaticResource ReviewCount}" Foreground="{DynamicResource Ui.Success}" />
+              <TextBlock Text="{loc:Tr Review_Remembered}" Style="{StaticResource ReviewCountLabel}" />
+            </StackPanel>
+            <Border BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="1,0">
+              <StackPanel>
+                <TextBlock x:Name="ReviewPracticeCount" Style="{StaticResource ReviewCount}" Foreground="{DynamicResource Popup.Accent}" />
+                <TextBlock Text="{loc:Tr Review_Again}" Style="{StaticResource ReviewCountLabel}" />
+              </StackPanel>
+            </Border>
+            <StackPanel>
+              <TextBlock x:Name="ReviewSkippedCount" Style="{StaticResource ReviewCount}" />
+              <TextBlock Text="{loc:Tr Review_Skipped}" Style="{StaticResource ReviewCountLabel}" />
+            </StackPanel>
+          </UniformGrid>
+          <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,0">
+            <Button x:Name="ReviewAnotherRoundButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Review_AnotherRound}"
+                    AutomationProperties.Name="{loc:Tr Review_AnotherRound}" Click="OnReviewStart" ToolTip="Enter / R" Margin="0,0,8,0" />
+            <Button x:Name="OpenVocabularyButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_OpenVocabulary}"
+                    Click="OnOpenVocabulary" Margin="0,0,8,0" />
+            <Button x:Name="ReviewSummaryCloseButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Review_Close}"
+                    AutomationProperties.Name="{loc:Tr Review_Close}" Click="OnReviewClose" ToolTip="Esc" />
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </DockPanel>
+  </Border>
+</Window>

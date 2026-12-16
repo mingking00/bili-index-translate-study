@@ -10,6 +10,13 @@
 
   <sys:Double x:Key="Popup.CornerRadius">8</sys:Double>
 
+  <!-- Underline survives the loss of soft fills in Windows high contrast. -->
+  <Style x:Key="ClueRun" TargetType="Run">
+    <Setter Property="Background" Value="{DynamicResource Ui.ClueBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ui.ClueForeground}" />
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+
   <!-- Footer glyph buttons: no chrome, hover tint, never focusable (the popup must not take focus). -->
   <Style x:Key="IconButton" TargetType="Button">
     <Setter Property="Focusable" Value="False" />
@@ -84,6 +91,7 @@
   <!-- Thin, quiet scrollbar for the translation area. -->
   <Style x:Key="ThinScrollBarThumb" TargetType="Thumb">
     <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Thumb">
@@ -95,6 +103,7 @@
 
   <Style x:Key="ThinScrollBar" TargetType="ScrollBar">
     <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
     <Setter Property="Width" Value="8" />
     <Setter Property="MinWidth" Value="8" />
     <Setter Property="Background" Value="Transparent" />
@@ -119,8 +128,33 @@
     </Setter>
   </Style>
 
+  <Style x:Key="ThinHorizontalScrollBar" TargetType="ScrollBar">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Track x:Name="PART_Track" Orientation="Horizontal" Focusable="False">
+            <Track.DecreaseRepeatButton>
+              <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False" />
+            </Track.DecreaseRepeatButton>
+            <Track.IncreaseRepeatButton>
+              <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False" />
+            </Track.IncreaseRepeatButton>
+            <Track.Thumb>
+              <Thumb Style="{StaticResource ThinScrollBarThumb}" />
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="ThinScrollViewer" TargetType="ScrollViewer">
     <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
     <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
     <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
     <Setter Property="PanningMode" Value="VerticalOnly" />
@@ -133,10 +167,17 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <ScrollContentPresenter Grid.Column="0" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}" />
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Column="0" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}" />
             <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Style="{StaticResource ThinScrollBar}"
                        Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
                        Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" Margin="4,0,0,0" />
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Style="{StaticResource ThinHorizontalScrollBar}"
+                       Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}"
+                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" Margin="0,4,0,0" />
           </Grid>
         </ControlTemplate>
       </Setter.Value>
@@ -154,11 +195,27 @@
     <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
   </Style>
 
+  <Style x:Key="UiSectionCard" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Ui.Panel}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ui.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,14" />
+    <Setter Property="Margin" Value="0,0,0,12" />
+  </Style>
+
+  <Style x:Key="SectionIcon" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource Icon.FontFamily}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Foreground" Value="{DynamicResource Popup.Accent}" />
+    <Setter Property="Margin" Value="0,0,9,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
   <Style x:Key="GroupTitle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="16" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
-    <Setter Property="Margin" Value="0,14,0,6" />
+    <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
   </Style>
 
   <Style x:Key="FieldLabel" TargetType="TextBlock">
@@ -229,32 +286,259 @@
     </Setter>
   </Style>
 
-  <Style TargetType="TextBox" x:Key="UiTextBox">
-    <Setter Property="Padding" Value="6,4" />
+  <!-- Both WPF editors own the content and scrolling inside PART_ContentHost. -->
+  <Style x:Key="UiInput" TargetType="Control">
+    <Setter Property="Padding" Value="8,5" />
     <Setter Property="Background" Value="{DynamicResource Ui.Control}" />
     <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Ui.Border}" />
-    <Setter Property="CaretBrush" Value="{DynamicResource Ui.Text}" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Control">
+          <Border x:Name="Frame" CornerRadius="5" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+            <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource ThinScrollViewer}" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Ui.TextSecondary}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+              <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
-  <Style TargetType="PasswordBox" x:Key="UiPasswordBox">
-    <Setter Property="Padding" Value="6,4" />
-    <Setter Property="Background" Value="{DynamicResource Ui.Control}" />
-    <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Ui.Border}" />
+  <Style TargetType="TextBox" x:Key="UiTextBox" BasedOn="{StaticResource UiInput}">
     <Setter Property="CaretBrush" Value="{DynamicResource Ui.Text}" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <Style TargetType="PasswordBox" x:Key="UiPasswordBox" BasedOn="{StaticResource UiInput}">
+    <Setter Property="CaretBrush" Value="{DynamicResource Ui.Text}" />
   </Style>
 
   <Style TargetType="CheckBox" x:Key="UiCheckBox">
     <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
     <Setter Property="Margin" Value="0,4" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <DockPanel Background="Transparent">
+            <Border x:Name="Mark" Width="16" Height="16" CornerRadius="4" Margin="0,2,8,0" VerticalAlignment="Top"
+                    Background="{DynamicResource Ui.Control}" BorderBrush="{DynamicResource Ui.TextSecondary}" BorderThickness="1">
+              <Path x:Name="Tick" Data="M 0,4 L 3.5,7.5 10,0" StrokeThickness="1.8" Stroke="{DynamicResource Ui.AccentText}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+            </Border>
+            <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Mark" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Mark" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+              <Setter TargetName="Mark" Property="Background" Value="{DynamicResource Ui.Accent}" />
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="UiHorizontalSlider" TargetType="Slider">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Slider">
+          <Grid Height="24" Background="Transparent">
+            <Border Height="3" CornerRadius="1.5" Background="{DynamicResource Ui.Border}" />
+            <Track x:Name="PART_Track">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False" Opacity="0" />
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False" Opacity="0" />
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb Width="16" Height="16" Focusable="False">
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Ellipse Fill="{DynamicResource Popup.Accent}" Stroke="{DynamicResource Ui.Panel}" StrokeThickness="1" />
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="UiComboBoxItem" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="Row" CornerRadius="4" Background="Transparent" Padding="8,5" Margin="0,1">
+            <DockPanel>
+              <TextBlock x:Name="SelectedMark" DockPanel.Dock="Right" Margin="10,0,0,0" Visibility="Hidden"
+                         FontFamily="{StaticResource Icon.FontFamily}" FontSize="12" VerticalAlignment="Center" Text="&#xE73E;" />
+              <ContentPresenter />
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="{DynamicResource Popup.Hover}" />
+              <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Row" Property="Background" Value="{DynamicResource Ui.Accent}" />
+              <Setter Property="Foreground" Value="{DynamicResource Ui.AccentText}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style TargetType="ComboBox" x:Key="UiComboBox">
-    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="Padding" Value="8,5,2,5" />
     <Setter Property="MinWidth" Value="160" />
+    <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
+    <Setter Property="Background" Value="{DynamicResource Ui.Control}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ui.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="ItemContainerStyle" Value="{StaticResource UiComboBoxItem}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid x:Name="Root">
+            <Border x:Name="Frame" CornerRadius="5" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="28" />
+                </Grid.ColumnDefinitions>
+                <ToggleButton Grid.ColumnSpan="2" Focusable="False" ClickMode="Press"
+                              IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Border Background="Transparent" />
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name="Selection" IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                                  Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                  ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
+                <!-- Keep the actual editor above the toggle, leaving the chevron clickable. -->
+                <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Style="{StaticResource UiTextBox}"
+                         BorderThickness="0" Background="Transparent" Foreground="{TemplateBinding Foreground}"
+                         IsReadOnly="{TemplateBinding IsReadOnly}" Padding="{TemplateBinding Padding}" />
+                <Path Grid.Column="1" Data="M 0,0 L 4,4 8,0" StrokeThickness="1.5" Stroke="{TemplateBinding Foreground}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+              </Grid>
+            </Border>
+            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                   IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <Border Background="{DynamicResource Ui.Panel}" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1"
+                      CornerRadius="6" Padding="3" MinWidth="{Binding ActualWidth, ElementName=Root}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                <ScrollViewer Style="{StaticResource ThinScrollViewer}">
+                  <ItemsPresenter x:Name="ItemsPresenter" KeyboardNavigation.DirectionalNavigation="Contained" />
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsEditable" Value="True">
+              <Setter Property="IsTabStop" Value="False" />
+              <Setter TargetName="Selection" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Ui.TextSecondary}" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsEditable" Value="False" />
+                <Condition Property="IsMouseOver" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Popup.Hover}" />
+              <Setter Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+            </Trigger>
+            <Trigger Property="IsDropDownOpen" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Ui.Accent}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Popup.SurfaceAlt}" />
+              <Setter Property="Foreground" Value="{DynamicResource Ui.TextSecondary}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="UiExpander" TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource Ui.Text}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <Border Style="{StaticResource UiSectionCard}" Padding="0" Margin="0">
+            <DockPanel>
+              <ToggleButton DockPanel.Dock="Top" Content="{TemplateBinding Header}"
+                            FontWeight="SemiBold" Cursor="Hand"
+                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="HeaderBar" CornerRadius="7" Padding="12,8" Background="{DynamicResource Ui.Panel}">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" x:Name="Chevron" Text="&#xE76C;" FontFamily="{StaticResource Icon.FontFamily}"
+                                   FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Ui.TextSecondary}" />
+                        <ContentPresenter x:Name="Title" TextElement.Foreground="{DynamicResource Ui.Text}" />
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" />
+                      </Trigger>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="HeaderBar" Property="Background" Value="{DynamicResource Popup.Hover}" />
+                        <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Popup.HoverText}" />
+                        <Setter TargetName="Title" Property="TextElement.Foreground" Value="{DynamicResource Popup.HoverText}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="4,0,4,4" />
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 </ResourceDictionary>

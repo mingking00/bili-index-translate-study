@@ -53,11 +53,11 @@ public sealed class ReadingSession
             case SessionEvent.TranslationProgress tp: OnTranslationProgress(tp.RequestId, tp.PartialText); break;
             case SessionEvent.GeometryRefreshed g: OnGeometryRefreshed(g.SelectionId, g.Update); break;
             case SessionEvent.GeometryGraceElapsed g: OnGeometryGraceElapsed(g.SelectionId); break;
-            case SessionEvent.OutsideClick: DismissByUser(DismissReason.OutsideClick); break;
-            case SessionEvent.EscapePressed: DismissByUser(DismissReason.Escape); break;
-            case SessionEvent.UserClosed: DismissByUser(DismissReason.UserClosed); break;
-            case SessionEvent.ForegroundChanged f: if (!f.IsSourceOrPopup) LoseContext(DismissReason.ForegroundChanged); break;
-            case SessionEvent.SourceWindowLost: LoseContext(DismissReason.SourceWindowLost); break;
+            case SessionEvent.OutsideClick: Dismiss(DismissReason.OutsideClick); break;
+            case SessionEvent.EscapePressed: Dismiss(DismissReason.Escape); break;
+            case SessionEvent.UserClosed: Dismiss(DismissReason.UserClosed); break;
+            case SessionEvent.ForegroundChanged f: if (!f.IsSourceOrPopup) Dismiss(DismissReason.ForegroundChanged); break;
+            case SessionEvent.SourceWindowLost: Dismiss(DismissReason.SourceWindowLost); break;
             case SessionEvent.UserRetry: OnRetry(); break;
             case SessionEvent.UserPinned: OnPinned(); break;
             case SessionEvent.SettingsChanged: OnSettingsChanged(); break;
@@ -70,6 +70,9 @@ public sealed class ReadingSession
 
     private void OnTrigger(TriggerKind kind)
     {
+        // A delayed accessibility event from before Ctrl+C must not overwrite the explicit result.
+        // A new mouse, keyboard or hotkey gesture is still accepted.
+        if (kind == TriggerKind.UiaEvent && IsPopupVisible && _current?.Origin == SelectionOrigin.Clipboard) return;
         _probeRetried = false; // every new trigger gets its own single retry
         if (kind == TriggerKind.Hotkey)
         {
@@ -80,6 +83,8 @@ public sealed class ReadingSession
         }
         if (!Options.AutoTranslate) return;
 
+        // A late automatic result must not cancel the newer gesture's timer to recheck old text.
+        if (_probeMode == ProbeMode.Auto) _probeId = 0;
         CancelTimer();
         _timerId = NextId();
         Emit(new SessionEffect.StartStabilizationTimer(_timerId, Options.DelayFor(kind)));
@@ -113,6 +118,7 @@ public sealed class ReadingSession
         switch (outcome)
         {
             case ProbeOutcome.Selected s:
+                if (s.Snapshot.ShortRead && TryScheduleRetry(mode, shortRead: true)) break;
                 OnSelected(s.Snapshot, mode);
                 break;
 
@@ -143,20 +149,23 @@ public sealed class ReadingSession
     }
 
     /// <summary>
-    /// Schedules one more automatic probe after an unsupported or failed one. A freshly started browser can answer
+    /// Schedules one more automatic probe after a long drag returned a single word, or an unsupported or failed probe. A freshly started browser can answer
     /// before its page is in the accessibility tree (Chrome reports only its window pane, Firefox can time out), and
     /// the selection is readable a moment later. Only while no card is shown, at most once per trigger; "no selection"
     /// (a plain click) is never retried, and explicit requests have their own clipboard fallback.
     /// </summary>
-    private bool TryScheduleRetry(ProbeMode mode)
+    private bool TryScheduleRetry(ProbeMode mode, bool shortRead = false)
     {
         if (mode != ProbeMode.Auto || _probeRetried || Options.ProbeRetryDelayMs <= 0 || !Options.AutoTranslate) return false;
-        if (State != SessionState.SelectionPending) return false;
+        if (State != SessionState.SelectionPending && !(shortRead && State == SessionState.Dismissed)) return false;
+        if (shortRead) State = SessionState.SelectionPending;
         _probeRetried = true;
         CancelTimer();
         _timerId = NextId();
-        Report(DiagnosticLevel.Info, "probe", $"retrying once in {Options.ProbeRetryDelayMs} ms");
-        Emit(new SessionEffect.StartStabilizationTimer(_timerId, Options.ProbeRetryDelayMs));
+        var delay = shortRead ? Math.Min(120, Options.ProbeRetryDelayMs) : Options.ProbeRetryDelayMs;
+        var reason = shortRead ? "single word after long drag, " : "";
+        Report(DiagnosticLevel.Info, "probe", $"{reason}retrying once in {delay} ms");
+        Emit(new SessionEffect.StartStabilizationTimer(_timerId, delay));
         return true;
     }
 
@@ -171,7 +180,7 @@ public sealed class ReadingSession
         }
         _suppressed = null;
 
-        if (IsPopupVisible && snapshot.SameSelectionAs(_current))
+        if (IsPopupVisible && snapshot.SameSelectionAs(_current) && snapshot.Origin == _current?.Origin)
         {
             _current = snapshot;
             if (snapshot.Anchor is { } a) Emit(new SessionEffect.UpdateAnchor(_selectionId, a));
@@ -283,19 +292,12 @@ public sealed class ReadingSession
 
     // ---- dismissal ------------------------------------------------------------------------
 
-    private void DismissByUser(DismissReason reason)
+    private void Dismiss(DismissReason reason)
     {
+        CancelTimer();
+        _probeId = 0;
         if (IsPopupVisible) Hide(reason, suppress: true);
-    }
-
-    private void LoseContext(DismissReason reason)
-    {
-        if (IsPopupVisible) Hide(reason, suppress: true);
-        else if (State == SessionState.SelectionPending)
-        {
-            CancelTimer();
-            State = SessionState.Idle;
-        }
+        else if (State == SessionState.SelectionPending) State = SessionState.Idle;
     }
 
     private void OnPinned()

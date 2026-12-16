@@ -3,13 +3,42 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Windows.Forms;
+using System.Windows.Media.Imaging;
 using BiliIndexTranslate.Core.Geometry;
+using BiliIndexTranslate.Core.Vision;
 using BiliIndexTranslate.App.Localization;
 using BiliIndexTranslate.App.Themes;
 
 namespace BiliIndexTranslate.App.Popup;
 
-internal readonly record struct ScreenSnipCapture(string DataUrl, PxRect ScreenRect);
+internal readonly record struct ScreenSnipCapture(string DataUrl, PxRect ScreenRect)
+{
+    public BitmapSource? DecodeThumbnail()
+    {
+        const string prefix = "data:image/png;base64,";
+        if (!DataUrl.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var stream = new MemoryStream(Convert.FromBase64String(DataUrl[prefix.Length..]), writable: false);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            if (ScreenRect.Width > 880) image.DecodePixelWidth = 880;
+            else if (ScreenRect.Height > 360) image.DecodePixelHeight = 360;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or NotSupportedException or ArgumentException)
+        {
+            // A preview failure should not prevent OCR or translation.
+            return null;
+        }
+    }
+}
+
+internal sealed record ScreenSnipSelection(IReadOnlyList<ScreenSnipCapture> Captures, bool Spatial);
 
 /// <summary>
 /// Full-virtual-screen Per-Monitor-V2 physical-pixel region selector.
@@ -19,14 +48,13 @@ internal readonly record struct ScreenSnipCapture(string DataUrl, PxRect ScreenR
 /// </summary>
 internal static class ScreenSnipOverlay
 {
-    private const int MinSelectionPx = 14;
     private const int MaxImageEdgePx = 1440;
     private static bool _active;
 
     public static bool IsActive => _active;
 
     /// <param name="log">Diagnostics sink; gets one line when the overlay is shown, naming the palette.</param>
-    public static ScreenSnipCapture? CaptureInteractive(Action<string>? log = null)
+    public static ScreenSnipSelection? CaptureInteractive(Action<string>? log = null, bool allowMultiple = false)
     {
         if (_active) return null;
         _active = true;
@@ -47,19 +75,17 @@ internal static class ScreenSnipOverlay
                 g.CopyFromScreen(vs.Left, vs.Top, 0, 0, vs.Size, CopyPixelOperation.SourceCopy);
             }
 
-            using var dialog = new SnipForm(frozenScreen, vs, ThemeManager.SystemHighContrast(), log);
-            var dr = dialog.ShowDialog();
-            if (dr != DialogResult.OK || dialog.SelectedLocalRect is not { } localRect)
-                return null;
+            using var dialog = new SnipForm(frozenScreen, vs, ThemeManager.SystemHighContrast(), log, allowMultiple);
+            if (dialog.ShowDialog() != DialogResult.OK || dialog.Batch.Regions.Count == 0) return null;
 
-            var dataUrl = EncodeCroppedPngDataUrl(frozenScreen, localRect);
-            var screenRect = new PxRect(
-                vs.Left + localRect.Left,
-                vs.Top + localRect.Top,
-                vs.Left + localRect.Right,
-                vs.Top + localRect.Bottom);
-
-            return new ScreenSnipCapture(dataUrl, screenRect);
+            // The background never changes. Defer PNG encoding until commit so undo and Esc discard only rectangles.
+            var captures = new List<ScreenSnipCapture>(dialog.Batch.Regions.Count);
+            foreach (var local in dialog.Batch.Regions)
+            {
+                var crop = new Rectangle(local.Left, local.Top, local.Width, local.Height);
+                captures.Add(new ScreenSnipCapture(EncodeCroppedPngDataUrl(frozenScreen, crop), local.Offset(vs.Left, vs.Top)));
+            }
+            return new ScreenSnipSelection(captures, dialog.Spatial);
         }
         finally
         {
@@ -118,6 +144,10 @@ internal static class ScreenSnipOverlay
 
     private sealed class SnipForm : Form
     {
+        private static readonly Color Charcoal = Color.FromArgb(0x23, 0x21, 0x20);
+        private static readonly Color Terracotta = Color.FromArgb(0xE0, 0x9A, 0x75);
+        private static readonly Color Linen = Color.FromArgb(0xEA, 0xE5, 0xDE);
+        private static readonly Color PillBorder = Color.FromArgb(0x5A, 0x53, 0x4C);
         private readonly Bitmap _frozen;
         private Point _start;
         private Point _current;
@@ -125,12 +155,16 @@ internal static class ScreenSnipOverlay
         private readonly bool _highContrast;
         private readonly Action<string>? _log;
 
-        public Rectangle? SelectedLocalRect { get; private set; }
+        private readonly bool _allowMultiple;
+        public SnipPinBatch Batch { get; } = new();
+        public bool Spatial { get; private set; }
+        private bool Adding => _allowMultiple && (ModifierKeys & Keys.Control) != 0;
 
         /// <param name="highContrast">Decided once when the overlay is created: system colors instead of the fixed palette.</param>
-        public SnipForm(Bitmap frozen, Rectangle virtualScreen, bool highContrast, Action<string>? log)
+        public SnipForm(Bitmap frozen, Rectangle virtualScreen, bool highContrast, Action<string>? log, bool allowMultiple)
         {
             _frozen = frozen;
+            _allowMultiple = allowMultiple;
             _highContrast = highContrast;
             _log = log;
             AutoScaleMode = AutoScaleMode.None;
@@ -152,31 +186,65 @@ internal static class ScreenSnipOverlay
             _log?.Invoke(_highContrast ? "snip overlay shown (high contrast)" : "snip overlay shown");
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            const int WmActivateApp = 0x001C;
+            base.WndProc(ref m);
+            if (m.Msg == WmActivateApp && m.WParam == IntPtr.Zero && Visible && DialogResult == DialogResult.None)
+                Finish(false);
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
             _log?.Invoke("snip overlay closed");
         }
 
+        private void Finish(bool commit)
+        {
+            _dragging = false;
+            DialogResult = commit ? DialogResult.OK : DialogResult.Cancel;
+            Close();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var key = keyData & Keys.KeyCode;
+            if (key == Keys.Escape) { Finish(false); return true; }
+            if (Batch.Regions.Count > 0)
+            {
+                if (key == Keys.Enter) { Finish(true); return true; }
+                if (key == Keys.Back || keyData == (Keys.Control | Keys.Z))
+                {
+                    Batch.Undo();
+                    Spatial = Batch.Regions.Count > 0;
+                    Invalidate();
+                    return true;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Escape)
-            {
-                DialogResult = DialogResult.Cancel;
-                Close();
-                return;
-            }
+            if (_dragging && e.KeyCode == Keys.ControlKey) Invalidate();
             base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (_dragging && e.KeyCode == Keys.ControlKey) Invalidate();
+            base.OnKeyUp(e);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left)
             {
-                DialogResult = DialogResult.Cancel;
-                Close();
+                Finish(e.Button == MouseButtons.Right && Batch.Regions.Count > 0);
                 return;
             }
+            if (Batch.Regions.Count >= SpatialSnipLayout.MaxRegions) return;
             _dragging = true;
             _start = e.Location;
             _current = e.Location;
@@ -192,68 +260,103 @@ internal static class ScreenSnipOverlay
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            if (!_dragging) return;
+            if (!_dragging || e.Button != MouseButtons.Left) return;
             _dragging = false;
-            _current = e.Location;
-
-            var rect = BuildRect(_start, _current);
-            if (rect.Width < MinSelectionPx || rect.Height < MinSelectionPx)
+            var rect = Rectangle.Intersect(ClientRectangle, BuildRect(_start, e.Location));
+            if (!Batch.TryAdd(new PxRect(rect.Left, rect.Top, rect.Right, rect.Bottom)))
             {
-                DialogResult = DialogResult.Cancel;
-                Close();
+                if (!Spatial && !Adding) Finish(false);
+                else Invalidate();
                 return;
             }
-
-            SelectedLocalRect = rect;
-            DialogResult = DialogResult.OK;
-            Close();
+            if (!Adding) { Finish(true); return; }
+            Spatial = true;
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.DrawImageUnscaled(_frozen, 0, 0);
+            var sel = _dragging ? Rectangle.Intersect(ClientRectangle, BuildRect(_start, _current)) : Rectangle.Empty;
+            using var dimBrush = new SolidBrush(Color.FromArgb(92, _highContrast ? SystemColors.Window : Charcoal));
+            using var dim = new Region(ClientRectangle);
+            if (_dragging) dim.Exclude(sel);
+            foreach (var r in Batch.Regions) dim.Exclude(new Rectangle(r.Left, r.Top, r.Width, r.Height));
+            g.FillRegion(dimBrush, dim);
 
-            using var dimBrush = new SolidBrush(Color.FromArgb(92, 15, 23, 42));
-            if (_dragging)
+            using var pen = _highContrast ? new Pen(SystemColors.Highlight, 3f) : new Pen(Terracotta, 2f);
+            using var tagBrush = new SolidBrush(pen.Color);
+            for (var i = 0; i < Batch.Regions.Count; i++)
             {
-                var sel = BuildRect(_start, _current);
-                using (var region = new Region(new Rectangle(0, 0, Width, Height)))
-                {
-                    region.Exclude(sel);
-                    g.FillRegion(dimBrush, region);
-                }
-
-                if (sel.Width > 1 && sel.Height > 1)
-                {
-                    using var borderPen = _highContrast ? new Pen(SystemColors.Highlight, 3f) : new Pen(Color.FromArgb(255, 59, 130, 246), 2f);
-                    g.DrawRectangle(borderPen, sel.X, sel.Y, sel.Width - 1, sel.Height - 1);
-
-                    var label = Loc.T("Snip_Release", sel.Width, sel.Height);
-                    DrawPill(g, _highContrast, label, sel.X, Math.Max(8, sel.Y - 30));
-                }
+                var r = Batch.Regions[i];
+                g.DrawRectangle(pen, r.Left, r.Top, r.Width - 1, r.Height - 1);
+                var label = $"#{i + 1}";
+                var size = TextRenderer.MeasureText(g, label, Font);
+                var tag = new Rectangle(r.Left, r.Top, size.Width + 6, size.Height + 4);
+                tag.Offset(Math.Min(0, ClientRectangle.Right - tag.Right), Math.Min(0, ClientRectangle.Bottom - tag.Bottom));
+                g.FillRectangle(tagBrush, tag);
+                TextRenderer.DrawText(g, label, Font, tag, _highContrast ? SystemColors.HighlightText : Charcoal,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            else
+            if (sel.Width > 1 && sel.Height > 1)
             {
-                g.FillRectangle(dimBrush, 0, 0, Width, Height);
-                var primary = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, Width, Height);
-                var localCenterX = primary.Left - Left + primary.Width / 2;
-                var localTopY = primary.Top - Top + 28;
-                DrawPill(g, _highContrast, Loc.T("Snip_Hint"), localCenterX - 210, localTopY);
+                g.DrawRectangle(pen, sel.X, sel.Y, sel.Width - 1, sel.Height - 1);
+                var label = Loc.T(Adding ? "Snip_Add" : "Snip_Release", sel.Width, sel.Height);
+                DrawPill(g, label, ClientRectangle, sel.Location);
+            }
+            if (!_dragging || Spatial)
+            {
+                var primary = RectangleToClient(Screen.PrimaryScreen?.Bounds ?? Bounds);
+                var hint = Batch.Regions.Count switch
+                {
+                    0 when !_allowMultiple => Loc.T("Snip_OcrHint"),
+                    0 => Loc.T("Snip_Hint", SpatialSnipLayout.MaxRegions),
+                    SpatialSnipLayout.MaxRegions => Loc.T("Snip_FullHint", SpatialSnipLayout.MaxRegions),
+                    var count => Loc.T("Snip_MultiHint", count, SpatialSnipLayout.MaxRegions),
+                };
+                DrawPill(g, hint, primary);
             }
         }
 
-        private static void DrawPill(Graphics g, bool highContrast, string text, int x, int y)
+        // The idle hint belongs to the primary monitor. While dragging, anchor above the selection instead.
+        private void DrawPill(Graphics g, string text, Rectangle area, Point? selection = null)
         {
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak
+                | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
             using var font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
-            var size = TextRenderer.MeasureText(g, text, font);
-            var box = new Rectangle(Math.Max(8, x), Math.Max(8, y), size.Width + 20, size.Height + 10);
-            // High contrast: opaque Window fill, WindowText border and text. Otherwise the fixed translucent dark pill.
-            using var bg = new SolidBrush(highContrast ? SystemColors.Window : Color.FromArgb(216, 15, 23, 42));
-            g.FillRectangle(bg, box);
-            using var border = new Pen(highContrast ? SystemColors.WindowText : Color.FromArgb(64, 255, 255, 255), 1f);
-            g.DrawRectangle(border, box);
-            TextRenderer.DrawText(g, text, font, new Point(box.X + 10, box.Y + 5), highContrast ? SystemColors.WindowText : Color.FromArgb(248, 250, 252));
+            var scale = g.DpiX / 96f;
+            var inset = (int)Math.Round(8 * scale);
+            var padding = (int)Math.Round(12 * scale);
+            var maxWidth = Math.Max(1, area.Width - 2 * (padding + inset));
+            var size = TextRenderer.MeasureText(g, text, font, new Size(maxWidth, int.MaxValue), flags);
+            var width = size.Width + 2 * padding;
+            var height = size.Height + padding;
+            var x = selection?.X ?? area.Left + (area.Width - width) / 2;
+            var y = selection is Point anchor ? anchor.Y - height - inset : area.Top + (int)Math.Round(28 * scale);
+            var box = new Rectangle(
+                Math.Max(area.Left + inset, Math.Min(x, area.Right - width - inset)),
+                Math.Max(area.Top + inset, Math.Min(y, area.Bottom - height - inset)), width, height);
+
+            if (_highContrast)
+            {
+                g.FillRectangle(SystemBrushes.Window, box);
+                g.DrawRectangle(SystemPens.WindowText, box);
+            }
+            else
+            {
+                using var path = new GraphicsPath();
+                var radius = height / 2;
+                path.AddRoundedRectangle(box, new Size(radius, radius));
+                using var background = new SolidBrush(Color.FromArgb(235, Charcoal));
+                using var border = new Pen(PillBorder);
+                var previous = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(background, path);
+                g.DrawPath(border, path);
+                g.SmoothingMode = previous;
+            }
+            TextRenderer.DrawText(g, text, font, box, _highContrast ? SystemColors.WindowText : Linen, flags);
         }
 
         private static Rectangle BuildRect(Point a, Point b)

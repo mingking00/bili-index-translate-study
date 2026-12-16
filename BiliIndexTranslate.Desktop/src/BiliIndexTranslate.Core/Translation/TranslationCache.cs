@@ -8,7 +8,8 @@ public readonly record struct CacheKey(
     string EffectiveEndpoint,
     string PromptVersion,
     string SourceLanguage,
-    string GlossarySignature = "")
+    string GlossarySignature = "",
+    string? ToneInstruction = null)
 {
     public static CacheKey For(TranslationRequest r)
     {
@@ -26,7 +27,8 @@ public readonly record struct CacheKey(
             return new CacheKey(r.Text, r.TargetLanguageCode, "custom:" + template.Label, endpoint, "custom:" + template.Signature, r.SourceLanguage);
         }
         var gSig = GlossaryEngine.Signature(GlossaryEngine.MatchHits(r.GlossaryText, r.Text));
-        return new CacheKey(r.Text, r.TargetLanguageCode, r.Model, endpoint, PromptBuilder.PromptVersion, r.SourceLanguage, gSig);
+        return new CacheKey(r.Text, r.TargetLanguageCode, r.Model, endpoint, PromptBuilder.PromptVersion, r.SourceLanguage, gSig,
+            string.IsNullOrWhiteSpace(r.ToneInstruction) ? null : r.ToneInstruction);
     }
 }
 

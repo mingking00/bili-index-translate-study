@@ -226,6 +226,48 @@ public class DiagnosticsTests
         Assert.NotEqual(DiagnosticsLog.Fingerprint("abc"), DiagnosticsLog.Fingerprint("abd"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  \t ")]
+    public void Render_BlankFilterPreservesReport(string? filter)
+    {
+        var log = new DiagnosticsLog();
+        log.Info("probe", "first");
+        log.Warn("http", "second");
+        var expected = string.Concat(log.Snapshot().Select(entry => entry + Environment.NewLine));
+        Assert.Equal(expected, log.Render(filter));
+        Assert.Equal(expected, log.Render());
+    }
+
+    [Fact]
+    public void Render_MatchesLevelCategoryOrMessageWithoutChangingRollingBuffer()
+    {
+        var log = new DiagnosticsLog(3);
+        log.Info("probe", "evicted");
+        log.Warn("Probe", "first");
+        log.Info("http", "unrelated");
+        log.Error("uia", "PROBE failed");
+        var before = log.Snapshot();
+        var report = log.Render();
+        Assert.Equal($"{before[0]}{Environment.NewLine}{before[2]}{Environment.NewLine}", log.Render(" probe "));
+        Assert.Equal(before[0] + Environment.NewLine, log.Render("wArN"));
+        Assert.Empty(log.Render("missing"));
+        Assert.Equal(before, log.Snapshot());
+        Assert.Equal(report, log.Render());
+
+        log.Info("http", "next");
+        Assert.Equal(before[2] + Environment.NewLine, log.Render("probe"));
+    }
+
+    [Fact]
+    public void Render_ReturnsOnlyMatchingLinesOfMultilineEntries()
+    {
+        var log = new DiagnosticsLog();
+        log.Info("http", "first\r\n[Retry] 1\nlast");
+        Assert.Equal("[Retry] 1" + Environment.NewLine, log.Render("[retry]"));
+    }
+
     [Fact]
     public void TimingStats_Percentiles()
     {

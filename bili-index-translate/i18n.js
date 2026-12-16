@@ -296,7 +296,23 @@
       "panel.contextStudy": "Meaning in this sentence",
       "panel.contextStudyTitle": "Open a Study Card for this word as it is used in its sentence. The whole sentence is sent to the model.",
       "study.contextWillSend": "The whole sentence will be sent to the model.",
-      "study.contextSent": "The whole sentence was sent to the model."
+      "study.contextSent": "The whole sentence was sent to the model.",
+      "vocab.reviewStart": "Review 3",
+      "vocab.reviewProgress": "Sentence review · {0} / {1}",
+      "vocab.reviewProgressLegacy": "Plain flip card (no saved sentence) · {0} / {1}",
+      "vocab.reviewNeedMore": "Starting with {0} saved sentences (fewer than 3 available).",
+      "vocab.reviewEmpty": "No saved entries to review yet.",
+      "vocab.reviewReveal": "Reveal meaning",
+      "vocab.reviewRemember": "Remember",
+      "vocab.reviewAgain": "Practice again",
+      "vocab.reviewSkip": "Skip",
+      "vocab.reviewClose": "Close",
+      "vocab.reviewEvidence": "Clues: {0}",
+      "vocab.reviewReadOnly": "Read-only vocabulary: you can practice offline, but results are not saved.",
+      "vocab.reviewSaveFailed": "Save failed. Current item is kept; retry.",
+      "vocab.reviewUnknown": "Save confirmation was lost; this answer may already be recorded. Skip to continue without double-counting.",
+      "vocab.reviewMissing": "This entry was deleted and removed from this round.",
+      "vocab.reviewDone": "Round complete: {0} remembered, {1} again, {2} skipped."
     },
 
     "zh-CN": {
@@ -583,7 +599,23 @@
       "panel.contextStudy": "看本句词义",
       "panel.contextStudyTitle": "按这个词在它所在句子里的意思打开学习卡片。会把这一整句发给模型。",
       "study.contextWillSend": "会把这一整句发给模型。",
-      "study.contextSent": "已把这一整句发给模型。"
+      "study.contextSent": "已把这一整句发给模型。",
+      "vocab.reviewStart": "复习 3 句",
+      "vocab.reviewProgress": "原句复习 · 第 {0} / {1} 题",
+      "vocab.reviewProgressLegacy": "普通翻面（无原句，不属于原句题）· 第 {0} / {1} 题",
+      "vocab.reviewNeedMore": "当前有 {0} 句可用原句（不足 3 句），已按实际数量开始。",
+      "vocab.reviewEmpty": "暂无可复习的词条。",
+      "vocab.reviewReveal": "揭晓释义",
+      "vocab.reviewRemember": "记得",
+      "vocab.reviewAgain": "再练",
+      "vocab.reviewSkip": "跳过",
+      "vocab.reviewClose": "关闭",
+      "vocab.reviewEvidence": "原句线索：{0}",
+      "vocab.reviewReadOnly": "只读词库：可离线练习，本次不计分也不写入历史。",
+      "vocab.reviewSaveFailed": "保存失败，已保留当前题，请重试。",
+      "vocab.reviewUnknown": "未收到保存回执，状态未确认（可能已记录）。为避免重复计分不再重提，请跳过继续。",
+      "vocab.reviewMissing": "该词条已从生词本删除，已移出本轮复习。",
+      "vocab.reviewDone": "本轮完成：记得 {0} 题，再练 {1} 题，跳过 {2} 题。"
     }
   };
 

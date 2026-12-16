@@ -257,6 +257,29 @@ public class ReadingSessionTests
     }
 
     [Fact]
+    public void ClipboardCorrection_IgnoresPassiveUpdatesUntilNextUserGesture()
+    {
+        var s = new ReadingSession();
+        var (req, old, _) = SelectText(s, "Launch.");
+        s.Handle(new SessionEvent.TranslationCompleted(req, Ok("发射。")));
+        var probe = Single<SessionEffect.RequestProbe>(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.Hotkey))).ProbeId;
+        var corrected = Snap("Launch. The crew will try again at dawn.") with
+        {
+            Origin = SelectionOrigin.Clipboard, AnchoredAtPointer = true,
+        };
+        var fx = s.Handle(new SessionEvent.ProbeCompleted(probe, new ProbeOutcome.Selected(corrected)));
+        var next = Single<SessionEffect.StartTranslation>(fx);
+        Assert.Empty(s.Handle(new SessionEvent.GeometryRefreshed(old, new GeometryUpdate.SelectionChanged())));
+        Assert.Empty(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent)));
+        s.Handle(new SessionEvent.TranslationCompleted(next.RequestId, Ok("发射。团队会在黎明再试。")));
+        Assert.Empty(s.Handle(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent)));
+        Assert.Equal(corrected, s.CurrentSelection);
+        var key = Probe(s, StartTimer(s, TriggerKind.KeyUp));
+        var fresh = s.Handle(new SessionEvent.ProbeCompleted(key, new ProbeOutcome.Selected(Snap("Fresh text."))));
+        Assert.Equal("Fresh text.", Single<SessionEffect.StartTranslation>(fresh).Snapshot.Text);
+    }
+
+    [Fact]
     public void GeometryUpdates_ForOldSelection_AreIgnored()
     {
         var s = new ReadingSession();
@@ -382,6 +405,52 @@ public class ReadingSessionTests
         p = Probe(s, t);
         Assert.Contains(s.Handle(new SessionEvent.ProbeCompleted(p, new ProbeOutcome.Skipped("too long"))), e => e is SessionEffect.HidePopup);
         Assert.Equal(SessionState.Idle, s.State);
+    }
+
+    [Theory]
+    [InlineData("Quick")]
+    [InlineData("Quick brown fox jumps over the lazy dog.")]
+    public void LongDragReturningOneWord_DelaysTranslationForExactlyOneRecheck(string second)
+    {
+        var session = new ReadingSession();
+        var first = Probe(session, StartTimer(session));
+        var suspect = Snap("Quick") with { ShortRead = true };
+        var pending = session.Handle(new SessionEvent.ProbeCompleted(first, new ProbeOutcome.Selected(suspect)));
+        Assert.DoesNotContain(pending, e => e is SessionEffect.StartTranslation);
+        var timer = Single<SessionEffect.StartStabilizationTimer>(pending);
+        var next = Probe(session, timer.TimerId);
+        var verified = second == "Quick" ? suspect : Snap(second);
+        var effects = session.Handle(new SessionEvent.ProbeCompleted(next, new ProbeOutcome.Selected(verified)));
+        Assert.Equal(second, Single<SessionEffect.StartTranslation>(effects).Snapshot.Text);
+        Assert.DoesNotContain(effects, e => e is SessionEffect.StartStabilizationTimer);
+    }
+
+    [Fact]
+    public void LateSingleWord_DoesNotReplaceTheNextGesturesTimer()
+    {
+        var session = new ReadingSession();
+        var previous = Probe(session, StartTimer(session));
+        var latest = StartTimer(session);
+        var late = session.Handle(new SessionEvent.ProbeCompleted(previous,
+            new ProbeOutcome.Selected(Snap("Quick") with { ShortRead = true })));
+        Assert.DoesNotContain(late, e => e is SessionEffect.StartTranslation or SessionEffect.StartStabilizationTimer);
+        var current = Probe(session, latest);
+        var fresh = session.Handle(new SessionEvent.ProbeCompleted(current, new ProbeOutcome.Selected(Snap("new text"))));
+        Assert.Equal("new text", Single<SessionEffect.StartTranslation>(fresh).Snapshot.Text);
+    }
+
+    [Fact]
+    public void DismissingDuringTheRecheck_DropsTheLateResult()
+    {
+        var session = new ReadingSession();
+        var first = Probe(session, StartTimer(session));
+        var pending = session.Handle(new SessionEvent.ProbeCompleted(first,
+            new ProbeOutcome.Selected(Snap("Quick") with { ShortRead = true })));
+        var second = Probe(session, Single<SessionEffect.StartStabilizationTimer>(pending).TimerId);
+        session.Handle(new SessionEvent.EscapePressed());
+        var late = session.Handle(new SessionEvent.ProbeCompleted(second, new ProbeOutcome.Selected(Snap("Quick brown fox"))));
+        Assert.DoesNotContain(late, e => e is SessionEffect.StartTranslation);
+        Assert.Equal(SessionState.Idle, session.State);
     }
 
     // ---- single retry after an unsupported or failed automatic probe ---------------------------

@@ -14,9 +14,8 @@ namespace BiliIndexTranslate.App.Vision;
 
 /// <summary>
 /// Screen snip → translation of the picture (cloud vision or local OCR), and "recognize screen text and copy it".
-/// Owns the state of one vision card (<c>_visionCts</c>, <c>_visionSeq</c>, <c>_visionActive</c>, last capture) and the
-/// OCR-copy token. Everything here runs on the UI thread; results come back through the <c>post</c> delegates that
-/// <see cref="AppHost"/> uses for all its own work, so threading and ordering are the same as when this code lived there.
+/// The live card is replaceable. Spatial pins have independent lifetimes and use the same cloud and
+/// local pipelines. Every posted UI update checks the token captured before the request started.
 /// </summary>
 internal sealed class VisionController : IDisposable
 {
@@ -33,7 +32,8 @@ internal sealed class VisionController : IDisposable
 
     private CancellationTokenSource? _visionCts;
     private CancellationTokenSource? _ocrCopyCts;
-    private long _visionSeq;
+    private readonly CancellationTokenSource _spatialShutdown = new();
+    private bool _disposed;
     private bool _visionActive;
     private ScreenSnipCapture? _lastVisionCapture;
 
@@ -77,12 +77,8 @@ internal sealed class VisionController : IDisposable
         return false;
     }
 
-    /// <summary>The card was pinned: it stops being a vision card and its request is cancelled (the capture is kept).</summary>
-    public void Deactivate()
-    {
-        _visionActive = false;
-        CancelVisionRequest();
-    }
+    /// <summary>The pinned window keeps its thumbnail. The live request and full-size retry image can go.</summary>
+    public void Deactivate() => Reset();
 
     /// <summary>A text card is about to show: forget the vision card and its capture and cancel its request.</summary>
     public void Reset()
@@ -94,8 +90,18 @@ internal sealed class VisionController : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         CancelVisionRequest();
         CancelOcrCopy();
+        CancelAndDispose(_spatialShutdown);
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource source)
+    {
+        try { source.Cancel(); }
+        catch (ObjectDisposedException) { }
+        finally { source.Dispose(); }
     }
 
     // ---- Zero-OCR Vision Screen Snip --------------------------------------------------------------
@@ -107,11 +113,11 @@ internal sealed class VisionController : IDisposable
         if (_popup.IsVisible) _dispatch(new SessionEvent.UserClosed());
         Dismiss();
 
-        var capture = ScreenSnipOverlay.CaptureInteractive(message => _log.Info("snip", message));
-        if (capture is not { } cap || string.IsNullOrWhiteSpace(cap.DataUrl))
-            return;
-
-        Begin(cap);
+        var selection = ScreenSnipOverlay.CaptureInteractive(message => _log.Info("snip", message), allowMultiple: true);
+        if (selection is null) return;
+        if (!selection.Spatial) { Begin(selection.Captures[0]); return; }
+        for (var i = 0; i < selection.Captures.Count; i++)
+            StartTranslation(selection.Captures[i], i + 1);
     }
 
     public void Begin(ScreenSnipCapture capture)
@@ -122,7 +128,17 @@ internal sealed class VisionController : IDisposable
 
         _visionActive = true;
         _lastVisionCapture = capture;
+        StartTranslation(capture, 0);
+    }
 
+    private sealed record VisionCard(PopupWindow? Pin, int Number, CancellationToken Token)
+    {
+        public string Caption(string? text) => string.IsNullOrEmpty(text) ? $"#{Number}" : $"#{Number} · {text}";
+    }
+
+    private void StartTranslation(ScreenSnipCapture capture, int number, VisionCard? retry = null)
+    {
+        if (_disposed) return;
         var anchor = new AnchorRect(capture.ScreenRect, capture.ScreenRect, 1, Math.Max(20, capture.ScreenRect.Height));
         var snapshot = new SelectionSnapshot(
             string.Empty,
@@ -136,30 +152,53 @@ internal sealed class VisionController : IDisposable
 
         var settings = _settings();
         var route = VisionRouting.Decide(settings.VisionMode, settings.ApiFormat);
+        var visionModel = VisionPromptBuilder.ResolveVisionModel(settings.VisionModel);
+        var loading = route == VisionRoute.Local ? Loc.T("Vision_LoadingLocal") : Loc.T("Vision_Loading", visionModel);
+        var thumbnail = capture.DecodeThumbnail();
+        VisionCard card;
+        if (retry?.Pin is { } existing)
+        {
+            card = retry;
+            existing.ShowLoading(snapshot, card.Caption(loading), thumbnail);
+        }
+        else if (number > 0)
+        {
+            var pin = _popup.CreateSpatialPinnedCard(snapshot, thumbnail, $"#{number} · {loading}");
+            if (_disposed || !pin.IsVisible) return;
+            CancellationTokenSource lifetime;
+            try { lifetime = CancellationTokenSource.CreateLinkedTokenSource(_spatialShutdown.Token); }
+            catch (ObjectDisposedException) { return; }
+            card = new VisionCard(pin, number, lifetime.Token);
+            pin.Closed += OnPinClosed;
+            void OnPinClosed(object? sender, EventArgs e)
+            {
+                pin.Closed -= OnPinClosed;
+                CancelAndDispose(lifetime);
+            }
+        }
+        else
+        {
+            _visionCts = new CancellationTokenSource();
+            card = new VisionCard(null, 0, _visionCts.Token);
+            _popup.ShowLoading(snapshot, loading, thumbnail);
+        }
+
         if (route == VisionRoute.Unsupported)
         {
             // Cloud-only mode with a DeepLX or custom endpoint: nothing is sent; say what to change.
-            _visionSeq++;
             var unsupported = DeeplxProtocol.Unsupported("Image translation", settings.UseRelay ? RequestRoute.Relay : RequestRoute.Direct, settings.ApiFormat);
             _log.Warn("vision", $"unsupported: mode={settings.VisionMode} format={settings.ApiFormat}");
-            _popup.ShowError(snapshot, unsupported with { TextKey = null, Message = ErrorText.Message(unsupported, Loc.Instance.Language) + " " + Loc.T("Vision_CloudUnsupportedHint") }, null);
+            ShowError(card, capture, snapshot, unsupported with { TextKey = null, Message = ErrorText.Message(unsupported, Loc.Instance.Language) + " " + Loc.T("Vision_CloudUnsupportedHint") });
             return;
         }
 
         if (route == VisionRoute.Local)
         {
-            var localSeq = ++_visionSeq;
-            var localCts = new CancellationTokenSource();
-            _visionCts = localCts;
-            _popup.ShowLoading(snapshot, Loc.T("Vision_LoadingLocal"));
-            _ = RunLocalVisionAsync(localSeq, snapshot, capture.DataUrl, settings.Clone(), localCts);
+            _ = RunLocalVisionAsync(card, snapshot, capture, settings.Clone());
             return;
         }
 
         var target = settings.ResolvedTargetLanguage;
-        var visionModel = VisionPromptBuilder.ResolveVisionModel(settings.VisionModel);
-        _popup.ShowLoading(snapshot, Loc.T("Vision_Loading", visionModel));
-
         var req = new ImageTranslationRequest(
             capture.DataUrl,
             target.Code,
@@ -173,17 +212,40 @@ internal sealed class VisionController : IDisposable
             settings.ApiFormat,
             settings.SourceLanguage);
 
-        var seq = ++_visionSeq;
-        var cts = new CancellationTokenSource();
-        _visionCts = cts;
-        _ = RunVisionRequestAsync(seq, snapshot, req, cts);
+        _ = RunVisionRequestAsync(card, snapshot, capture, req);
+    }
+
+    private void ShowResult(VisionCard card, SelectionSnapshot snapshot, string text, string caption, bool partial = false)
+    {
+        if (card.Pin is { } pin) pin.ShowTranslation(snapshot, text, card.Caption(caption), partial);
+        else _popup.ShowVisionTranslation(snapshot, text, caption, partial);
+    }
+
+    private void ShowError(VisionCard card, ScreenSnipCapture capture, SelectionSnapshot snapshot, TranslationError error)
+    {
+        var caption = error.Route == RequestRoute.Relay ? "relay" : null;
+        if (card.Pin is not { } pin) { _popup.ShowError(snapshot, error, caption); return; }
+        pin.ShowError(snapshot, error, card.Caption(caption));
+        // Only failed pins retain their PNG for retry. Never retry through the live reading session.
+        pin.RetryRequested += Retry;
+        pin.Closed += DetachRetry;
+        void DetachRetry(object? sender, EventArgs e)
+        {
+            pin.RetryRequested -= Retry;
+            pin.Closed -= DetachRetry;
+        }
+        void Retry()
+        {
+            DetachRetry(pin, EventArgs.Empty);
+            if (!card.Token.IsCancellationRequested) StartTranslation(capture, card.Number, card);
+        }
     }
 
     private async Task RunVisionRequestAsync(
-        long seq,
+        VisionCard card,
         SelectionSnapshot baseSnapshot,
-        ImageTranslationRequest req,
-        CancellationTokenSource cts)
+        ScreenSnipCapture capture,
+        ImageTranslationRequest req)
     {
         ImageTranslationResult? ok = null;
         TranslationError? error = null;
@@ -194,21 +256,21 @@ internal sealed class VisionController : IDisposable
             deliver => _postBackground(deliver),
             delta =>
             {
-                if (seq != _visionSeq || !_visionActive) return;
+                if (card.Token.IsCancellationRequested) return;
                 var liveSnap = string.IsNullOrWhiteSpace(delta.ExtractedSourceText)
                     ? baseSnapshot
                     : baseSnapshot with { Text = delta.ExtractedSourceText };
-                _popup.ShowVisionTranslation(liveSnap, delta.Translation, Loc.T("Vision_Streaming", delta.Model));
+                ShowResult(card, liveSnap, delta.Translation, Loc.T("Vision_Streaming", delta.Model), partial: true);
             });
 
         try
         {
             ok = await _visionService.TranslateImageAsync(
                 req,
-                cts.Token,
+                card.Token,
                 delta =>
                 {
-                    if (!cts.IsCancellationRequested) live.Offer(delta);
+                    if (!card.Token.IsCancellationRequested) live.Offer(delta);
                 }).ConfigureAwait(false);
         }
         catch (TranslationException ex)
@@ -224,13 +286,13 @@ internal sealed class VisionController : IDisposable
             error = new TranslationError(TranslationErrorKind.Network, Loc.T("App_UnexpectedVisionError", ex.GetType().Name), RequestRoute.Direct);
         }
 
-        if (cts.IsCancellationRequested) return;
+        if (card.Token.IsCancellationRequested) return;
 
         _post(() =>
         {
             // The result below is final; a delta that is still waiting must not be drawn over it.
             live.Clear();
-            if (seq != _visionSeq || !_visionActive) return;
+            if (card.Token.IsCancellationRequested) return;
 
             if (ok is not null)
             {
@@ -238,12 +300,12 @@ internal sealed class VisionController : IDisposable
                 var finalSnap = baseSnapshot with { Text = ok.ExtractedSourceText };
                 var glossaryPart = ok.GlossaryHitCount > 0 ? " · " + Loc.T("Caption_Glossary", ok.GlossaryHitCount) : string.Empty;
                 var speedPart = ok.IsCached ? " · " + Loc.T("Caption_Instant") : $" · {ok.Route.ToString().ToLowerInvariant()}";
-                _popup.ShowVisionTranslation(finalSnap, ok.Translation, $"{ok.Model} · {Loc.T("Vision_Tag")}{glossaryPart}{speedPart}");
+                ShowResult(card, finalSnap, ok.Translation, $"{ok.Model} · {Loc.T("Vision_Tag")}{glossaryPart}{speedPart}");
             }
             else if (error is not null && error.Kind != TranslationErrorKind.Cancelled)
             {
                 _log.Warn("vision", $"fail {error}");
-                _popup.ShowError(baseSnapshot, error, error.Route == RequestRoute.Relay ? "relay" : null);
+                ShowError(card, capture, baseSnapshot, error);
             }
         });
     }
@@ -251,21 +313,18 @@ internal sealed class VisionController : IDisposable
     // ---- Local OCR: read the image on this PC, then translate the recognized text -------------------
 
     /// <summary>
-    /// Same lifecycle as <see cref="RunVisionRequestAsync"/>: the token in <see cref="_visionCts"/> cancels it, and
-    /// <see cref="_visionSeq"/> / <see cref="_visionActive"/> discard whatever finishes after the card was closed or replaced.
-    /// The screenshot never leaves the process; only the recognized text goes to the translation service.
+    /// The screenshot never leaves the process. Only the recognized text goes to the translation service.
     /// </summary>
     private async Task RunLocalVisionAsync(
-        long seq,
+        VisionCard card,
         SelectionSnapshot baseSnapshot,
-        string dataUrl,
-        AppSettings s,
-        CancellationTokenSource cts)
+        ScreenSnipCapture capture,
+        AppSettings s)
     {
         OcrOutcome ocr;
         try
         {
-            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(dataUrl, s.SourceLanguage, cts.Token), cts.Token).ConfigureAwait(false);
+            ocr = await Task.Run(() => WindowsOcr.RecognizeAsync(capture.DataUrl, s.SourceLanguage, card.Token), card.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -276,15 +335,15 @@ internal sealed class VisionController : IDisposable
             ocr = new OcrOutcome(string.Empty, OcrFailure.Error, ex.GetType().Name);
         }
 
-        if (cts.IsCancellationRequested) return;
+        if (card.Token.IsCancellationRequested) return;
 
         if (!ocr.IsSuccess)
         {
             _post(() =>
             {
-                if (seq != _visionSeq || !_visionActive) return;
+                if (card.Token.IsCancellationRequested) return;
                 _log.Warn("vision", $"local OCR failed: {ocr.Failure} {ocr.Detail}{OcrEngineLog(ocr, s.SourceLanguage)}");
-                _popup.ShowError(baseSnapshot, OcrError(ocr), null);
+                ShowError(card, capture, baseSnapshot, OcrError(ocr));
             });
             return;
         }
@@ -295,17 +354,19 @@ internal sealed class VisionController : IDisposable
 
         _post(() =>
         {
-            if (seq != _visionSeq || !_visionActive) return;
+            if (card.Token.IsCancellationRequested) return;
             _log.Info("vision", $"local OCR ok, chars={ocr.Text.Length}{OcrEngineLog(ocr, s.SourceLanguage)}");
-            _popup.ShowLoading(srcSnap, Loc.T("Vision_LocalTranslating", modelLabel));
+            var loading = Loc.T("Vision_LocalTranslating", modelLabel);
+            if (card.Pin is { } pin) pin.SetCaption(card.Caption(loading));
+            else _popup.SetVisionCaption(loading);
         });
 
         var live = new LatestValueRelay<string>(
             deliver => _postBackground(deliver),
             partial =>
             {
-                if (seq != _visionSeq || !_visionActive) return;
-                _popup.ShowVisionTranslation(srcSnap, partial, captionStreaming);
+                if (card.Token.IsCancellationRequested) return;
+                ShowResult(card, srcSnap, partial, captionStreaming, partial: true);
             });
 
         TranslationResult? ok = null;
@@ -314,10 +375,10 @@ internal sealed class VisionController : IDisposable
         {
             ok = await _translator.TranslateAsync(
                 _buildRequest(ocr.Text, s),
-                cts.Token,
+                card.Token,
                 partial =>
                 {
-                    if (!cts.IsCancellationRequested) live.Offer(partial);
+                    if (!card.Token.IsCancellationRequested) live.Offer(partial);
                 }).ConfigureAwait(false);
         }
         catch (TranslationException ex)
@@ -333,23 +394,23 @@ internal sealed class VisionController : IDisposable
             error = new TranslationError(TranslationErrorKind.Network, Loc.T("App_UnexpectedVisionError", ex.GetType().Name), RequestRoute.Direct);
         }
 
-        if (cts.IsCancellationRequested) return;
+        if (card.Token.IsCancellationRequested) return;
 
         _post(() =>
         {
             live.Clear();
-            if (seq != _visionSeq || !_visionActive) return;
+            if (card.Token.IsCancellationRequested) return;
 
             if (ok is not null)
             {
                 _log.Info("vision", $"local ok via {ok.Route} {ok.ElapsedMs:0} ms ({ok.Model}), srcChars={ocr.Text.Length}");
                 var glossaryPart = ok.GlossaryHitCount > 0 ? " · " + Loc.T("Caption_Glossary", ok.GlossaryHitCount) : string.Empty;
-                _popup.ShowVisionTranslation(srcSnap, ok.Translation, $"{ok.Model} · {Loc.T("Vision_LocalTag")}{glossaryPart} · {ok.Route.ToString().ToLowerInvariant()}");
+                ShowResult(card, srcSnap, ok.Translation, $"{ok.Model} · {Loc.T("Vision_LocalTag")}{glossaryPart} · {ok.Route.ToString().ToLowerInvariant()}");
             }
             else if (error is not null && error.Kind != TranslationErrorKind.Cancelled)
             {
                 _log.Warn("vision", $"local fail {error}");
-                _popup.ShowError(srcSnap, error, error.Route == RequestRoute.Relay ? "relay" : null);
+                ShowError(card, capture, srcSnap, error);
             }
         });
     }
@@ -382,9 +443,9 @@ internal sealed class VisionController : IDisposable
         if (_popup.IsVisible) _dispatch(new SessionEvent.UserClosed());
         Dismiss();
 
-        var capture = ScreenSnipOverlay.CaptureInteractive(message => _log.Info("snip", message));
-        if (capture is not { } cap || string.IsNullOrWhiteSpace(cap.DataUrl))
-            return;
+        var selection = ScreenSnipOverlay.CaptureInteractive(message => _log.Info("snip", message));
+        if (selection is null) return;
+        var cap = selection.Captures[0];
 
         CancelOcrCopy();
         var cts = new CancellationTokenSource();
@@ -447,7 +508,6 @@ internal sealed class VisionController : IDisposable
     public void Dismiss()
     {
         CancelVisionRequest();
-        _visionSeq++;
         _visionActive = false;
         _lastVisionCapture = null;
         _popup.Hide();

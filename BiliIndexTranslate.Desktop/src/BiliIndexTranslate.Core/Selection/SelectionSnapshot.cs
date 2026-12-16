@@ -30,6 +30,9 @@ public sealed record SelectionSnapshot(
     SelectionOrigin Origin,
     double ProbeDurationMs)
 {
+    public int RangeCount { get; init; } = 1;
+    public bool ShortRead { get; init; }
+
     public bool HasGeometry => Anchor is not null;
 
     /// <summary>

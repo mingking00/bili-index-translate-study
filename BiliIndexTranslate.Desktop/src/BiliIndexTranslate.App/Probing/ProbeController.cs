@@ -41,6 +41,7 @@ internal sealed class ProbeController : IDisposable
     private long _trackedSelectionId;
     private string? _pendingClipboardText;
     private PxPoint _lastPointer;
+    private PxPoint? _dragStart;
     private long _lastPointerTick;
     private long _lastSelectionKeyTick;
 
@@ -72,8 +73,9 @@ internal sealed class ProbeController : IDisposable
     public string? LastProcessName { get; private set; }
 
     /// <summary>A mouse release or explicit shortcut at this point: a selection reported without bounds is anchored here for the next 1.5 s.</summary>
-    public void NotePointer(PxPoint point)
+    public void NotePointer(PxPoint point, PxPoint? start = null)
     {
+        _dragStart = start;
         _lastPointer = point;
         _lastPointerTick = Environment.TickCount64;
     }
@@ -82,7 +84,11 @@ internal sealed class ProbeController : IDisposable
     /// A selection key (Shift+arrows, Ctrl+A) was released. If the automatic probe it leads to finds no selection,
     /// one log line says so; otherwise a keyboard selection that shows no card leaves no trace in the log.
     /// </summary>
-    public void NoteSelectionKey() => _lastSelectionKeyTick = Environment.TickCount64;
+    public void NoteSelectionKey()
+    {
+        _dragStart = null;
+        _lastSelectionKeyTick = Environment.TickCount64;
+    }
 
     /// <summary>The next probe uses this text (tray "translate the clipboard") instead of asking UI Automation.</summary>
     public void SetPendingClipboardText(string text) => _pendingClipboardText = text;
@@ -90,7 +96,10 @@ internal sealed class ProbeController : IDisposable
     /// <summary>The session started tracking a card's selection: follow its window.</summary>
     public void BeginTracking(long selectionId, SelectionSnapshot snapshot)
     {
-        _trackedSelectionId = selectionId;
+        // A clipboard result follows the source window's lifetime, never the previous UIA range.
+        _refreshWatchdog.Stop();
+        _trackedSelectionId = snapshot.Origin == SelectionOrigin.Clipboard ? 0 : selectionId;
+        if (_trackedSelectionId == 0) _observer.ClearTracking();
         _tracker().Begin(new IntPtr(snapshot.SourceWindow), snapshot.ProcessId);
     }
 
@@ -218,7 +227,10 @@ internal sealed class ProbeController : IDisposable
         if (decision.Outcome is ProbeOutcome.Selected selected)
         {
             var s = selected.Snapshot;
-            _log.Info("probe", $"{s.ProcessName}: {s.Text.Length} chars, {s.Anchor!.LineCount} line(s), {s.ProbeDurationMs:0.0} ms, fp={DiagnosticsLog.Fingerprint(s.Text)}");
+            _log.Info("probe", $"{s.ProcessName}: {s.Text.Length} chars, {s.Anchor!.LineCount} line(s), {s.ProbeDurationMs:0.0} ms, fp={DiagnosticsLog.Fingerprint(s.Text)}, ranges={s.RangeCount}");
+            if (!explicitRequest && _dragStart is { } start && Environment.TickCount64 - _lastPointerTick <= SelectionFinish.PointerAnchorMaxAgeMs
+                && SelectionSummary.IsShortRead(start, _lastPointer, s))
+                return new ProbeOutcome.Selected(s with { ShortRead = true });
         }
         return decision.Outcome;
     }
@@ -248,7 +260,7 @@ internal sealed class ProbeController : IDisposable
 
     public void RequestRefresh()
     {
-        if (_trackedSelectionId == 0) return;
+        if (_trackedSelectionId == 0) { _tracker().RefreshCompleted(); return; }
         _observer.RequestRefresh(_trackedSelectionId, Policy());
         _refreshWatchdog.Stop();
         _refreshWatchdog.Interval = TimeSpan.FromMilliseconds(RefreshWatchdogMs);
@@ -257,9 +269,9 @@ internal sealed class ProbeController : IDisposable
 
     public void OnRefreshCompleted(long selectionId, GeometryUpdate update)
     {
+        if (selectionId != _trackedSelectionId) return;
         _refreshWatchdog.Stop();
         _tracker().RefreshCompleted();
-        if (selectionId != _trackedSelectionId) return;
         _dispatch(new SessionEvent.GeometryRefreshed(selectionId, update));
     }
 

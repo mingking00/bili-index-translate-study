@@ -37,11 +37,11 @@ public class SseLineTests
     [Fact]
     public async Task PostSse_AStreamWithoutDone_ReadsToTheEnd_AndDoneInsideTextIsKept()
     {
-        var lines = await ReadAsync("data: x [DONE]\r\ndata: y\r\n");
+        var lines = await ReadAsync("data: x [DONE]\r\ndata: y\r\n", StreamEnding.EndOfStream);
         Assert.Equal(["x [DONE]", "y"], lines);
     }
 
-    private static async Task<List<string>> ReadAsync(string sseBody)
+    private static async Task<List<string>> ReadAsync(string sseBody, StreamEnding ending = StreamEnding.Done)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -55,6 +55,7 @@ public class SseLineTests
                 new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "bili", "{}",
                 TimeSpan.FromSeconds(10), lines.Add, CancellationToken.None);
             Assert.Equal(200, response.StatusCode);
+            Assert.Equal(ending, response.Ending);
             await server;
             return lines;
         }

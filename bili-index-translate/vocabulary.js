@@ -33,7 +33,9 @@ const state = {
   schemaVersion: 0, // of the stored book (1 until the background writes it as version 2)
   noRoom: false, // a write failed with noRoomForUpgrade: show how to continue
   preview: null, // a backup file read and waiting for "Import": { name, backup, counts, changed }
-  copies: [] // the vocabularyBackup-* values in storage: { key, time, status, count }
+  copies: [], // the vocabularyBackup-* values in storage: { key, time, status, count }
+  review: null, // active offline 3-sentence review session state
+  reviewSaving: false
 };
 
 // ---- messages to the reader --------------------------------------------------------------------
@@ -226,7 +228,14 @@ function contextNode(context) {
     const at = text.indexOf(phrase);
     if (at >= 0) marks.push([at, at + phrase.length]);
   }
-  const hasBold = Number.isInteger(context.start) && Number.isInteger(context.end) && context.start >= 0 && context.start < context.end && context.end <= text.length;
+  const hasBold =
+    Number.isInteger(context.start) &&
+    Number.isInteger(context.end) &&
+    context.start >= 0 &&
+    context.start < context.end &&
+    context.end <= text.length &&
+    !V.splitsSurrogatePair(text, context.start) &&
+    !V.splitsSurrogatePair(text, context.end);
   const bold = hasBold ? [context.start, context.end] : null;
   const cuts = new Set([0, text.length]);
   for (const [a, b] of marks) {
@@ -352,6 +361,7 @@ function render() {
   renderDetail(state.entries.find((e) => e.id === state.currentId) || null);
   renderUpgradePanel();
   renderPreview();
+  renderReview();
   renderCopies();
   updateActions(visible);
 }
@@ -463,6 +473,7 @@ function updateActions(visible) {
 
   $("export").textContent = tr(filtered ? "vocab.exportFiltered" : "vocab.exportAll", visible.length);
   $("export").disabled = state.busy || state.loadFailed || state.status === "unreadable" || visible.length === 0;
+  if ($("reviewStart")) $("reviewStart").disabled = state.busy || state.loadFailed || state.status === "unreadable" || state.entries.length === 0;
   // A backup is the whole book as version 2. A book from a newer version is not backed up here (that would drop what
   // the newer version added); its copies, if any, are exported as they are.
   const canBackup = !state.busy && !state.loadFailed && state.status === "ok" && state.entries.length > 0;
@@ -619,6 +630,18 @@ async function send(message) {
   }
 }
 
+// Review saves use their own per-session saving lock instead of global state.busy so closing and
+// immediately starting a new review round is never blocked by a draining request from an older session.
+async function sendReview(message) {
+  try {
+    const res = await chrome.runtime.sendMessage(message);
+    if (res && res.reason === "noRoomForUpgrade") state.noRoom = true;
+    return res;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function deleteSelected() {
   const ids = visibleEntries().filter((e) => state.selected.has(e.id)).map((e) => e.id);
   if (ids.length === 0) return;
@@ -729,6 +752,248 @@ async function upgradeWithoutCopy() {
   await load();
 }
 
+// ---- R3 offline 3-sentence review ----------------------------------------------------------------
+
+let reviewSessionSeq = 0;
+let reviewAttemptSeq = 0;
+
+function nextReviewAttemptId(sessionId, entryId) {
+  return "rev-" + sessionId + "-" + (++reviewAttemptSeq) + "-" + entryId;
+}
+
+function startReview() {
+  if (state.entries.length === 0) {
+    say(tr("vocab.reviewEmpty"), true);
+    return;
+  }
+  let round = V.planReviewRound(state.entries);
+  if (round.questions.length === 0) {
+    round = V.planLegacyFlipRound(state.entries);
+  } else if (round.questions.length < 3) {
+    say(tr("vocab.reviewNeedMore", round.questions.length), false);
+  }
+  if (round.questions.length === 0) {
+    say(tr("vocab.reviewEmpty"), true);
+    return;
+  }
+  const sessionId = ++reviewSessionSeq;
+  state.reviewSaving = false;
+  state.review = {
+    sessionId: sessionId,
+    questions: round.questions.slice(),
+    readOnly: state.status !== "ok",
+    index: 0,
+    revealed: false,
+    errorKind: null, // null | "saveFailed" | "unknown"
+    attemptId: null,
+    ratedIds: new Set(),
+    remembered: 0,
+    again: 0,
+    skipped: 0
+  };
+  renderReview();
+}
+
+function formatClozeReveal(q) {
+  const answer = q.surface || q.term;
+  const showLemma = q.term && q.term.toLowerCase() !== answer.toLowerCase();
+  return answer + (showLemma ? " (" + q.term + ")" : "") + " — " + q.meaning;
+}
+
+function renderReview() {
+  const panel = $("reviewPanel");
+  if (!panel) return;
+  const r = state.review;
+  if (!r || r.index >= r.questions.length) {
+    panel.hidden = true;
+    return;
+  }
+  const q = r.questions[r.index];
+  panel.hidden = false;
+  $("reviewTitle").textContent = tr(
+    q.isContextQuestion ? "vocab.reviewProgress" : "vocab.reviewProgressLegacy",
+    r.index + 1,
+    r.questions.length
+  );
+  $("reviewReadOnly").hidden = !r.readOnly;
+  const promptEl = $("reviewPrompt");
+  promptEl.textContent = "";
+  if (q.mode === "meaning" && q.isContextQuestion && q.start >= 0 && q.end <= q.sentence.length) {
+    if (q.start > 0) {
+      const pre = document.createElement("span");
+      pre.textContent = q.sentence.slice(0, q.start);
+      promptEl.appendChild(pre);
+    }
+    const b = document.createElement("b");
+    b.textContent = q.sentence.slice(q.start, q.end);
+    promptEl.appendChild(b);
+    if (q.end < q.sentence.length) {
+      const post = document.createElement("span");
+      post.textContent = q.sentence.slice(q.end);
+      promptEl.appendChild(post);
+    }
+  } else {
+    promptEl.textContent = q.promptText;
+  }
+
+  const blockRate = state.reviewSaving || r.errorKind === "unknown";
+  $("reviewAnswer").hidden = !r.revealed;
+  $("reviewReveal").hidden = r.revealed;
+  $("reviewRemember").hidden = !r.revealed;
+  $("reviewAgain").hidden = !r.revealed;
+  $("reviewRemember").disabled = blockRate;
+  $("reviewAgain").disabled = blockRate;
+  $("reviewSkip").disabled = state.reviewSaving;
+  $("reviewError").hidden = !r.errorKind;
+  $("reviewError").textContent =
+    r.errorKind === "unknown"
+      ? tr("vocab.reviewUnknown")
+      : r.errorKind === "saveFailed"
+        ? tr("vocab.reviewSaveFailed")
+        : "";
+
+  if (r.revealed) {
+    $("reviewMeaning").textContent = q.mode === "cloze" ? formatClozeReveal(q) : q.meaning;
+    const evEl = $("reviewEvidence");
+    if (Array.isArray(q.evidence) && q.evidence.length > 0) {
+      evEl.hidden = false;
+      evEl.textContent = tr("vocab.reviewEvidence", q.evidence.join(" · "));
+    } else {
+      evEl.hidden = true;
+      evEl.textContent = "";
+    }
+  }
+}
+
+function revealReview() {
+  if (!state.review || state.reviewSaving) return;
+  state.review.revealed = true;
+  renderReview();
+}
+
+async function rateReview(remembered) {
+  const r = state.review;
+  if (!r || !r.revealed || state.reviewSaving || r.errorKind === "unknown" || r.index >= r.questions.length) return;
+  const q = r.questions[r.index];
+  if (r.ratedIds.has(q.entryId)) return;
+
+  if (r.readOnly) {
+    r.ratedIds.add(q.entryId);
+    if (remembered) r.remembered++; else r.again++;
+    r.errorKind = null;
+    r.attemptId = null;
+    r.index++;
+    r.revealed = false;
+    finishOrRenderReview();
+    return;
+  }
+
+  const capturedSessionId = r.sessionId;
+  const capturedIndex = r.index;
+  const capturedEntryId = q.entryId;
+  const attemptId = r.attemptId || nextReviewAttemptId(capturedSessionId, capturedEntryId);
+  r.attemptId = attemptId;
+
+  state.reviewSaving = true;
+  renderReview();
+  try {
+    if (r.errorKind === "saveFailed") await load();
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+
+    const res = await sendReview({ type: "BILI_VOCAB_REVIEW", id: capturedEntryId, correct: Boolean(remembered), attemptId: attemptId });
+    // Drop late callbacks if the session was closed, restarted, or moved while awaiting.
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+
+    if (res && res.ok) {
+      r.ratedIds.add(capturedEntryId);
+      if (remembered) r.remembered++; else r.again++;
+      r.errorKind = null;
+      r.attemptId = null;
+      r.index++;
+      r.revealed = false;
+      finishOrRenderReview();
+      return;
+    }
+
+    if (res && res.reason === "missing") {
+      r.questions.splice(capturedIndex, 1);
+      r.errorKind = null;
+      r.attemptId = null;
+      r.revealed = false;
+      say(tr("vocab.reviewMissing"), false);
+      if (r.index >= r.questions.length) {
+        state.review = null;
+      }
+      renderReview();
+      return;
+    }
+
+    if (res && res.reason === "readOnly") {
+      r.readOnly = true;
+      r.errorKind = null;
+      r.attemptId = null;
+      say(tr("vocab.reviewReadOnly"), false);
+      renderReview();
+      return;
+    }
+
+    if (res && res.ok === false) {
+      // Explicit write rejection ("failed" / "noRoomForUpgrade"): safe to retry with the same attemptId.
+      r.errorKind = "saveFailed";
+      renderReview();
+      return;
+    }
+
+    // res is null/undefined: receipt lost, commit state is unknown. Reload first; do NOT allow blind double-count retry.
+    await load();
+    if (state.review !== r || r.sessionId !== capturedSessionId || r.index !== capturedIndex || r.questions[capturedIndex] !== q) return;
+    if (!state.entries.some((e) => e.id === capturedEntryId)) {
+      r.questions.splice(capturedIndex, 1);
+      r.errorKind = null;
+      r.attemptId = null;
+      r.revealed = false;
+      say(tr("vocab.reviewMissing"), false);
+      if (r.index >= r.questions.length) state.review = null;
+      renderReview();
+      return;
+    }
+    r.errorKind = "unknown";
+    renderReview();
+  } finally {
+    if (state.review === r && r.sessionId === capturedSessionId) {
+      state.reviewSaving = false;
+      renderReview();
+    }
+  }
+}
+
+function skipReview() {
+  const r = state.review;
+  if (!r || state.reviewSaving || r.index >= r.questions.length) return;
+  r.skipped++;
+  r.errorKind = null;
+  r.attemptId = null;
+  r.index++;
+  r.revealed = false;
+  finishOrRenderReview();
+}
+
+function closeReview() {
+  reviewSessionSeq++;
+  state.reviewSaving = false;
+  state.review = null;
+  renderReview();
+}
+
+function finishOrRenderReview() {
+  const r = state.review;
+  if (r && r.index >= r.questions.length) {
+    say(tr("vocab.reviewDone", r.remembered, r.again, r.skipped), false);
+    state.review = null;
+  }
+  renderReview();
+}
+
 // ---- start ---------------------------------------------------------------------------------------
 
 function applyLanguage(setting) {
@@ -770,6 +1035,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (const box of $("list").querySelectorAll("input.pick")) box.checked = state.selected.has(box.dataset.id);
     updateActions(visible);
   });
+  if ($("reviewStart")) $("reviewStart").addEventListener("click", startReview);
+  if ($("reviewReveal")) $("reviewReveal").addEventListener("click", revealReview);
+  if ($("reviewRemember")) $("reviewRemember").addEventListener("click", () => rateReview(true));
+  if ($("reviewAgain")) $("reviewAgain").addEventListener("click", () => rateReview(false));
+  if ($("reviewSkip")) $("reviewSkip").addEventListener("click", skipReview);
+  if ($("reviewClose")) $("reviewClose").addEventListener("click", closeReview);
   $("export").addEventListener("click", exportAnki);
   $("delete").addEventListener("click", deleteSelected);
   $("clear").addEventListener("click", clearAll);

@@ -1,7 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Input;
+using System.Windows.Media.Animation;
 using BiliIndexTranslate.App.Input;
 using BiliIndexTranslate.App.Startup;
 using BiliIndexTranslate.Core.Settings;
@@ -37,6 +38,7 @@ public partial class SettingsWindow : Window
         SettingsUpdateInfo updates)
     {
         InitializeComponent();
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _updates = updates;
         _original = current.Clone();
         _excluded = new ObservableCollection<string>(current.ExcludedProcesses);
@@ -47,19 +49,47 @@ public partial class SettingsWindow : Window
         Closed += (_, _) => _testCts?.Cancel();
     }
 
+    // ScrollViewer.VerticalOffset is read-only. Animate a local value and forward each frame.
+    private static readonly DependencyProperty JumpOffsetProperty = DependencyProperty.Register(
+        "JumpOffset", typeof(double), typeof(SettingsWindow), new PropertyMetadata(0d,
+            static (window, args) => ((SettingsWindow)window).SectionScroll.ScrollToVerticalOffset((double)args.NewValue)));
+
+    private void OnJump(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Border card }) return;
+        var target = Math.Clamp(card.TranslatePoint(new Point(), Sections).Y, 0, SectionScroll.ScrollableHeight);
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            SectionScroll.ScrollToVerticalOffset(target);
+            return;
+        }
+
+        BeginAnimation(JumpOffsetProperty, new DoubleAnimation(SectionScroll.VerticalOffset, target, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        });
+    }
+
     /// <summary>Shows a transient hotkey registration status from the host.</summary>
     public void SetHotkeyStatus(string? error)
     {
         if (error is null) Loc.Bind(HotkeyStatus, TextBlock.TextProperty, "Settings_HotkeyHelp");
         else HotkeyStatus.Text = error;
-        HotkeyStatus.Foreground = error is null ? (Brush)FindResource("Ui.TextSecondary") : (Brush)FindResource("Ui.Error");
+        HotkeyStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Ui.TextSecondary" : "Ui.Error");
     }
 
     public void SetSnipHotkeyStatus(string? error)
     {
         if (error is null) Loc.Bind(SnipHotkeyStatus, TextBlock.TextProperty, "Settings_SnipHelp");
         else SnipHotkeyStatus.Text = error;
-        SnipHotkeyStatus.Foreground = error is null ? (Brush)FindResource("Ui.TextSecondary") : (Brush)FindResource("Ui.Error");
+        SnipHotkeyStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Ui.TextSecondary" : "Ui.Error");
+    }
+
+    public void SetQuickTranslateHotkeyStatus(string? error)
+    {
+        if (error is null) Loc.Bind(QuickTranslateHotkeyStatus, TextBlock.TextProperty, "Settings_QuickHelp");
+        else QuickTranslateHotkeyStatus.Text = error;
+        QuickTranslateHotkeyStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Ui.TextSecondary" : "Ui.Error");
     }
 
     private void Populate(AppSettings s)
@@ -102,6 +132,8 @@ public partial class SettingsWindow : Window
 
         SnipHotkeyEnabledBox.IsChecked = s.SnipHotkeyEnabled;
         SnipHotkeyBox.Text = s.SnipHotkey;
+        QuickTranslateHotkeyEnabledBox.IsChecked = s.QuickTranslateHotkeyEnabled;
+        QuickTranslateHotkeyBox.Text = s.QuickTranslateHotkey;
         HotkeyEnabledBox.IsChecked = s.HotkeyEnabled;
         HotkeyBox.Text = s.Hotkey;
 
@@ -205,7 +237,7 @@ public partial class SettingsWindow : Window
     private void ShowUpdateResult(string text, UpdateTone tone)
     {
         UpdateResultText.Text = text;
-        UpdateResultText.Foreground = (Brush)FindResource(tone switch { UpdateTone.Good => "Ui.Success", UpdateTone.Error => "Ui.Error", _ => "Ui.TextSecondary" });
+        UpdateResultText.SetResourceReference(TextBlock.ForegroundProperty, tone switch { UpdateTone.Good => "Ui.Success", UpdateTone.Error => "Ui.Error", _ => "Ui.TextSecondary" });
         UpdateResultText.Visibility = Visibility.Visible;
     }
 
@@ -242,6 +274,8 @@ public partial class SettingsWindow : Window
 
         s.SnipHotkeyEnabled = SnipHotkeyEnabledBox.IsChecked == true;
         s.SnipHotkey = SnipHotkeyBox.Text.Trim();
+        s.QuickTranslateHotkeyEnabled = QuickTranslateHotkeyEnabledBox.IsChecked == true;
+        s.QuickTranslateHotkey = QuickTranslateHotkeyBox.Text.Trim();
         s.HotkeyEnabled = HotkeyEnabledBox.IsChecked == true;
         s.Hotkey = HotkeyBox.Text.Trim();
         s.StabilizationDelayMs = (int)DelaySlider.Value;
@@ -271,6 +305,11 @@ public partial class SettingsWindow : Window
         if (s.SnipHotkeyEnabled && !HotkeyParser.TryParse(s.SnipHotkey, out _)) { error = Loc.T("Settings_SnipShortcutInvalid"); return null; }
         if (s.HotkeyEnabled && !HotkeyParser.TryParse(s.Hotkey, out _)) { error = Loc.T("Settings_ShortcutInvalid"); return null; }
         s.Normalize();
+        if (s.QuickTranslateHotkeyEnabled && !HotkeyParser.TryParse(s.QuickTranslateHotkey, out _))
+        {
+            error = Loc.T("Settings_QuickShortcutInvalid");
+            return null;
+        }
         return s;
     }
 
@@ -311,7 +350,7 @@ public partial class SettingsWindow : Window
     private void ShowStatus(string text, bool isError)
     {
         StatusText.Text = text;
-        StatusText.Foreground = isError ? (Brush)FindResource("Ui.Error") : (Brush)FindResource("Ui.Success");
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, isError ? "Ui.Error" : "Ui.Success");
     }
 
     private void OnTextScaleChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -370,7 +409,7 @@ public partial class SettingsWindow : Window
             return;
         }
         EndpointMismatchText.Text = Loc.T(check.TextKey);
-        EndpointMismatchText.Foreground = (Brush)FindResource(check.Blocking ? "Ui.Error" : "Ui.TextSecondary");
+        EndpointMismatchText.SetResourceReference(TextBlock.ForegroundProperty, check.Blocking ? "Ui.Error" : "Ui.TextSecondary");
         EndpointMismatchText.Visibility = Visibility.Visible;
     }
 
@@ -446,7 +485,16 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnAddExcluded(object sender, RoutedEventArgs e)
+    private void OnExcludedKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        AddExcluded();
+    }
+
+    private void OnAddExcluded(object sender, RoutedEventArgs e) => AddExcluded();
+
+    private void AddExcluded()
     {
         var name = NewExcludedBox.Text.Trim();
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];

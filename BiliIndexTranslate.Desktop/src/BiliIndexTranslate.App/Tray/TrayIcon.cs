@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using BiliIndexTranslate.App.Input;
 using BiliIndexTranslate.App.Localization;
 
 namespace BiliIndexTranslate.App.Tray;
@@ -31,6 +32,10 @@ internal sealed class TrayIcon : IDisposable
         _appItem = new ToolStripMenuItem(Loc.T("Tray_ExcludeThisApp")) { CheckOnClick = true, Enabled = false };
         _appItem.Click += (_, _) => { if (_appItem.Tag is string app) ExcludeAppToggled?.Invoke(app, _appItem.Checked); };
 
+        // NotifyIcon can make its own hidden window foreground before the menu opens.
+        PasteTarget beforeMenu = default, menuTarget = default;
+        var quickTranslate = new ToolStripMenuItem(Loc.T("Tray_QuickTranslate"));
+        quickTranslate.Click += (_, _) => QuickTranslateRequested?.Invoke(menuTarget);
         var snip = new ToolStripMenuItem(Loc.T("Tray_Snip"));
         snip.Click += (_, _) => SnipRegionRequested?.Invoke();
         var ocrCopy = new ToolStripMenuItem(Loc.T("Tray_OcrCopy"));
@@ -41,8 +46,12 @@ internal sealed class TrayIcon : IDisposable
         settings.Click += (_, _) => SettingsRequested?.Invoke();
         var diagnostics = new ToolStripMenuItem(Loc.T("Tray_Diagnostics"));
         diagnostics.Click += (_, _) => DiagnosticsRequested?.Invoke();
+        var lookupHistory = new ToolStripMenuItem(Loc.T("Lookup_Title"));
+        lookupHistory.Click += (_, _) => LookupHistoryRequested?.Invoke();
         var vocabulary = new ToolStripMenuItem(Loc.T("Tray_Vocabulary"));
         vocabulary.Click += (_, _) => VocabularyRequested?.Invoke();
+        var review = new ToolStripMenuItem(Loc.T("Tray_Review"));
+        review.Click += (_, _) => ReviewRequested?.Invoke();
         var welcome = new ToolStripMenuItem(Loc.T("Tray_Welcome"));
         welcome.Click += (_, _) => WelcomeRequested?.Invoke();
         var exit = new ToolStripMenuItem(Loc.T("Tray_Exit"));
@@ -57,11 +66,16 @@ internal sealed class TrayIcon : IDisposable
         {
             _updateItem, _updateSeparator,
             _autoItem, _appItem, new ToolStripSeparator(),
-            snip, ocrCopy, clipboard, new ToolStripSeparator(),
-            settings, diagnostics, vocabulary, welcome, new ToolStripSeparator(),
+            snip, ocrCopy, clipboard, quickTranslate, lookupHistory, new ToolStripSeparator(),
+            settings, diagnostics, vocabulary, review, welcome, new ToolStripSeparator(),
             exit,
         });
-        _menu.Opening += (_, _) => RefreshAppItem();
+        _menu.Opening += (_, _) =>
+        {
+            menuTarget = beforeMenu;
+            beforeMenu = default;
+            RefreshAppItem();
+        };
 
         _icon = new NotifyIcon
         {
@@ -70,6 +84,7 @@ internal sealed class TrayIcon : IDisposable
             Visible = true,
             ContextMenuStrip = _menu,
         };
+        _icon.MouseDown += (_, e) => beforeMenu = e.Button == MouseButtons.Right ? PasteTarget.Capture() : default;
         _icon.DoubleClick += (_, _) => SettingsRequested?.Invoke();
 
         // The menu is built once, so its text is set again when the interface language changes.
@@ -80,9 +95,12 @@ internal sealed class TrayIcon : IDisposable
             snip.Text = Loc.T("Tray_Snip");
             ocrCopy.Text = Loc.T("Tray_OcrCopy");
             clipboard.Text = Loc.T("Tray_Clipboard");
+            quickTranslate.Text = Loc.T("Tray_QuickTranslate");
             settings.Text = Loc.T("Tray_Settings");
             diagnostics.Text = Loc.T("Tray_Diagnostics");
+            lookupHistory.Text = Loc.T("Lookup_Title");
             vocabulary.Text = Loc.T("Tray_Vocabulary");
+            review.Text = Loc.T("Tray_Review");
             welcome.Text = Loc.T("Tray_Welcome");
             exit.Text = Loc.T("Tray_Exit");
             _updateItem.Text = Loc.T("Tray_RestartUpdate");
@@ -96,9 +114,12 @@ internal sealed class TrayIcon : IDisposable
     public event Action? SnipRegionRequested;
     public event Action? OcrCopyRequested;
     public event Action? TranslateClipboardRequested;
+    public event Action<PasteTarget>? QuickTranslateRequested;
     public event Action? SettingsRequested;
     public event Action? DiagnosticsRequested;
+    public event Action? LookupHistoryRequested;
     public event Action? VocabularyRequested;
+    public event Action? ReviewRequested;
     public event Action? WelcomeRequested;
     public event Action? ExitRequested;
     public event Action? RestartUpdateRequested;

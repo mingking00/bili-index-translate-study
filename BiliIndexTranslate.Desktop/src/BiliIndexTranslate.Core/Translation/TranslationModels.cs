@@ -62,9 +62,13 @@ public sealed record TranslationRequest(
     string ApiKey,
     string GlossaryText = "",
     ApiFormat Format = ApiFormat.OpenAi,
-    CustomApiTemplate? Custom = null);
+    CustomApiTemplate? Custom = null,
+    string? ToneInstruction = null);
 
-public sealed record TranslationResult(string Translation, RequestRoute Route, double ElapsedMs, string Model, int GlossaryHitCount = 0);
+public sealed record TranslationResult(string Translation, RequestRoute Route, double ElapsedMs, string Model, int GlossaryHitCount = 0)
+{
+    public bool UnconfirmedEnd { get; init; }
+}
 
 public sealed record ImageTranslationRequest(
     string ImageDataUrl,
@@ -95,7 +99,12 @@ public sealed record ImageTranslationResult(
     bool IsCached = false);
 
 /// <summary>Raw transport reply (<c>RetryAfter</c> is the raw value of the Retry-After header, when there was one); separated so the translator can be tested with a fake transport.</summary>
-public sealed record TransportResponse(int StatusCode, string Body, string? ContentType, string? RetryAfter = null);
+public sealed record TransportResponse(int StatusCode, string Body, string? ContentType, string? RetryAfter = null)
+{
+    public StreamEnding Ending { get; init; }
+}
+
+public enum StreamEnding { Unspecified, Done, EndOfStream, SizeLimit }
 
 public interface ITranslationTransport
 {

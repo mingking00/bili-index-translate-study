@@ -5,7 +5,7 @@ using BiliIndexTranslate.App.Localization;
 
 namespace BiliIndexTranslate.App.Input;
 
-internal enum InputSignal { MouseDown, MouseUp, KeyUpSelection, Escape, Hotkey, SnipHotkey }
+internal enum InputSignal { MouseDown, MouseUp, KeyUpSelection, Escape, Hotkey, SnipHotkey, QuickTranslateHotkey }
 
 internal readonly record struct InputEvent(InputSignal Signal, PxPoint Point, bool CtrlDown);
 
@@ -20,6 +20,7 @@ internal sealed class InputHookThread : IDisposable
     private const int HotkeyId = 0x4251; // "BQ"
     private const int SnipHotkeyId = 0x4252; // "BR"
 
+    private const int QuickTranslateHotkeyId = 0x4253; // "BS"
     private readonly Action<Action> _post;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
@@ -34,6 +35,8 @@ internal sealed class InputHookThread : IDisposable
     private HotkeySpec? _registeredHotkey;
     private HotkeySpec? _pendingSnipHotkey;
     private HotkeySpec? _registeredSnipHotkey;
+    private HotkeySpec? _pendingQuickTranslateHotkey;
+    private HotkeySpec? _registeredQuickTranslateHotkey;
     private volatile bool _stop;
 
     public InputHookThread(Action<Action> post)
@@ -53,6 +56,8 @@ internal sealed class InputHookThread : IDisposable
 
     /// <summary>Raised when vision snip hotkey registration succeeds or fails; (display, error message or null).</summary>
     public event Action<string, string?>? SnipHotkeyStatusChanged;
+
+    public event Action<string, string?>? QuickTranslateHotkeyStatusChanged;
 
     private PxRect[] _popupRegions = Array.Empty<PxRect>();
 
@@ -85,6 +90,12 @@ internal sealed class InputHookThread : IDisposable
         if (_threadId != 0) NativeMethods.PostThreadMessageW(_threadId, NativeMethods.WM_USER + 2, IntPtr.Zero, IntPtr.Zero);
     }
 
+    public void SetQuickTranslateHotkey(HotkeySpec? spec)
+    {
+        _pendingQuickTranslateHotkey = spec;
+        if (_threadId != 0) NativeMethods.PostThreadMessageW(_threadId, NativeMethods.WM_USER + 3, IntPtr.Zero, IntPtr.Zero);
+    }
+
     private void Run()
     {
         _threadId = NativeMethods.GetCurrentThreadId();
@@ -99,78 +110,68 @@ internal sealed class InputHookThread : IDisposable
 
         ApplyHotkey();
         ApplySnipHotkey();
+        ApplyQuickTranslateHotkey();
 
         while (!_stop && NativeMethods.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
         {
             if (msg.message == NativeMethods.WM_HOTKEY)
             {
                 var id = msg.wParam.ToInt32();
-                if (id == HotkeyId || id == SnipHotkeyId)
+                if (id is HotkeyId or SnipHotkeyId or QuickTranslateHotkeyId)
                 {
                     NativeMethods.GetCursorPos(out var pt);
-                    var signal = id == SnipHotkeyId ? InputSignal.SnipHotkey : InputSignal.Hotkey;
+                    var signal = id switch
+                    {
+                        QuickTranslateHotkeyId => InputSignal.QuickTranslateHotkey,
+                        SnipHotkeyId => InputSignal.SnipHotkey,
+                        _ => InputSignal.Hotkey,
+                    };
                     Emit(new InputEvent(signal, new PxPoint(pt.X, pt.Y), false));
                     continue;
                 }
             }
             if (msg.message == NativeMethods.WM_USER + 1) { ApplyHotkey(); continue; }
             if (msg.message == NativeMethods.WM_USER + 2) { ApplySnipHotkey(); continue; }
+            if (msg.message == NativeMethods.WM_USER + 3) { ApplyQuickTranslateHotkey(); continue; }
             NativeMethods.TranslateMessage(ref msg);
             NativeMethods.DispatchMessageW(ref msg);
         }
 
         if (_registeredHotkey is not null) NativeMethods.UnregisterHotKey(IntPtr.Zero, HotkeyId);
         if (_registeredSnipHotkey is not null) NativeMethods.UnregisterHotKey(IntPtr.Zero, SnipHotkeyId);
+        if (_registeredQuickTranslateHotkey is not null) NativeMethods.UnregisterHotKey(IntPtr.Zero, QuickTranslateHotkeyId);
         if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
         if (_keyboardHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyboardHook);
         _mouseHook = _keyboardHook = IntPtr.Zero;
     }
 
-    private void ApplyHotkey()
-    {
-        var wanted = _pendingHotkey;
-        if (_registeredHotkey is not null)
-        {
-            NativeMethods.UnregisterHotKey(IntPtr.Zero, HotkeyId);
-            _registeredHotkey = null;
-        }
-        if (wanted is not { } spec) return;
-        if (NativeMethods.RegisterHotKey(IntPtr.Zero, HotkeyId, spec.Modifiers | NativeMethods.MOD_NOREPEAT, spec.VirtualKey))
-        {
-            _registeredHotkey = spec;
-            _post(() => HotkeyStatusChanged?.Invoke(spec.Display, null));
-        }
-        else
-        {
-            var err = Marshal.GetLastWin32Error();
-            var msg = err == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
-                ? Loc.T("Hotkey_InUse", spec.Display)
-                : Loc.T("Hotkey_RegisterFailed", spec.Display, err);
-            _post(() => HotkeyStatusChanged?.Invoke(spec.Display, msg));
-        }
-    }
+    private void ApplyHotkey() => ApplyRegistration(HotkeyId, _pendingHotkey, ref _registeredHotkey, HotkeyStatusChanged);
 
-    private void ApplySnipHotkey()
+    private void ApplySnipHotkey() => ApplyRegistration(SnipHotkeyId, _pendingSnipHotkey, ref _registeredSnipHotkey, SnipHotkeyStatusChanged);
+
+    private void ApplyQuickTranslateHotkey() => ApplyRegistration(QuickTranslateHotkeyId, _pendingQuickTranslateHotkey,
+        ref _registeredQuickTranslateHotkey, QuickTranslateHotkeyStatusChanged);
+
+    private void ApplyRegistration(int id, HotkeySpec? wanted, ref HotkeySpec? registered, Action<string, string?>? status)
     {
-        var wanted = _pendingSnipHotkey;
-        if (_registeredSnipHotkey is not null)
+        if (registered == wanted) return;
+        if (registered is not null)
         {
-            NativeMethods.UnregisterHotKey(IntPtr.Zero, SnipHotkeyId);
-            _registeredSnipHotkey = null;
+            NativeMethods.UnregisterHotKey(IntPtr.Zero, id);
+            registered = null;
         }
         if (wanted is not { } spec) return;
-        if (NativeMethods.RegisterHotKey(IntPtr.Zero, SnipHotkeyId, spec.Modifiers | NativeMethods.MOD_NOREPEAT, spec.VirtualKey))
+        if (NativeMethods.RegisterHotKey(IntPtr.Zero, id, spec.Modifiers | NativeMethods.MOD_NOREPEAT, spec.VirtualKey))
         {
-            _registeredSnipHotkey = spec;
-            _post(() => SnipHotkeyStatusChanged?.Invoke(spec.Display, null));
+            registered = spec;
+            _post(() => status?.Invoke(spec.Display, null));
         }
         else
         {
             var err = Marshal.GetLastWin32Error();
-            var msg = err == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
+            _post(() => status?.Invoke(spec.Display, err == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
                 ? Loc.T("Hotkey_InUse", spec.Display)
-                : Loc.T("Hotkey_RegisterFailed", spec.Display, err);
-            _post(() => SnipHotkeyStatusChanged?.Invoke(spec.Display, msg));
+                : Loc.T("Hotkey_RegisterFailed", spec.Display, err)));
         }
     }
 
@@ -231,7 +232,7 @@ internal sealed class InputHookThread : IDisposable
         var vk = data.vkCode;
         var ownInjected = (data.flags & NativeMethods.LLKHF_INJECTED) != 0 && data.dwExtraInfo == OwnInput.Marker;
 
-        // Only keys this app injects itself (the fallback Ctrl+C, tagged with OwnInput.Marker) are skipped,
+        // Only keys this app injects itself (Ctrl+C/V tagged with OwnInput.Marker) are skipped,
         // so they cannot look like a selection gesture. Real keys and keys injected by others (on-screen
         // keyboard, remote desktop, UI automation) get the normal handling.
         if (!ownInjected)

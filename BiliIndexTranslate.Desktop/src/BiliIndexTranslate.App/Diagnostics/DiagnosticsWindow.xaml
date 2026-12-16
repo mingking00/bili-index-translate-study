@@ -4,41 +4,63 @@
         xmlns:loc="clr-namespace:BiliIndexTranslate.App.Localization"
         Title="{loc:Tr Diag_Title}"
         Style="{StaticResource UiWindow}"
-        Width="720" Height="560" MinWidth="520" MinHeight="360"
+        Width="720" Height="660" MinWidth="520" MinHeight="360"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
-  <DockPanel Margin="14">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-        <Button x:Name="ExportDiagnosticsButton" Style="{StaticResource SecondaryButton}" Content="{loc:Tr Diag_Export}" Click="OnExport" Margin="0,0,6,0" />
-        <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Diag_CopyReport}" Click="OnCopyReport" Margin="0,0,6,0" />
-        <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Diag_ClearLog}" Click="OnClear" />
+  <Window.Resources>
+    <Style x:Key="ReportText" TargetType="TextBox" BasedOn="{StaticResource UiTextBox}">
+      <Setter Property="IsReadOnly" Value="True" />
+      <Setter Property="FontFamily" Value="{StaticResource Mono.FontFamily}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+      <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+      <Setter Property="Background" Value="{DynamicResource Ui.Panel}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+  </Window.Resources>
+  <DockPanel Margin="16" SizeChanged="OnLayoutSizeChanged">
+    <ScrollViewer x:Name="SummaryScroll" DockPanel.Dock="Top" Style="{StaticResource ThinScrollViewer}">
+      <StackPanel>
+        <Border Style="{StaticResource UiSectionCard}" Margin="0,0,0,8">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,10">
+              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="ExportDiagnosticsButton" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Diag_Export}" Click="OnExport" Margin="0,0,6,0" />
+                <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Diag_CopyReport}" Click="OnCopyReport" Margin="0,0,6,0" />
+                <Button Style="{StaticResource SecondaryButton}" Content="{loc:Tr Diag_ClearLog}" Click="OnClear" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource SectionIcon}" Text="&#xE9D9;" />
+                <TextBlock Style="{StaticResource GroupTitle}" Text="{loc:Tr Diag_Session}" />
+              </StackPanel>
+            </DockPanel>
+            <TextBlock x:Name="Summary" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" TextWrapping="Wrap" LineHeight="18" />
+            <TextBlock x:Name="ExportStatus" Visibility="Collapsed" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Ui.TextSecondary}" />
+          </StackPanel>
+        </Border>
+
+        <Expander Style="{StaticResource UiExpander}" Header="{loc:Tr Diag_Timings}" IsExpanded="True" Margin="0,0,0,8">
+          <TextBox x:Name="TimingsBox" Style="{StaticResource ReportText}" MaxHeight="112" AutomationProperties.Name="{loc:Tr Diag_Timings}" />
+        </Expander>
+        <Expander Style="{StaticResource UiExpander}" Header="{loc:Tr Diag_Apps}" IsExpanded="True" Margin="0,0,0,8">
+          <TextBox x:Name="AppsBox" Style="{StaticResource ReportText}" MaxHeight="112" AutomationProperties.Name="{loc:Tr Diag_Apps}" />
+        </Expander>
       </StackPanel>
-      <TextBlock x:Name="Summary" VerticalAlignment="Center" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="12" TextWrapping="Wrap" />
-    </DockPanel>
+    </ScrollViewer>
 
-    <TextBlock x:Name="ExportStatus" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
-               Foreground="{DynamicResource Ui.TextSecondary}" />
-
-    <Grid>
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-      </Grid.RowDefinitions>
-
-      <Expander Grid.Row="0" Header="{loc:Tr Diag_Timings}" IsExpanded="True" Margin="0,0,0,6">
-        <TextBox x:Name="TimingsBox" IsReadOnly="True" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" BorderThickness="0"
-                 Background="{DynamicResource Ui.Panel}" Foreground="{DynamicResource Ui.Text}" Padding="8" TextWrapping="NoWrap" />
-      </Expander>
-
-      <Expander Grid.Row="1" Header="{loc:Tr Diag_Apps}" IsExpanded="True" Margin="0,0,0,6">
-        <TextBox x:Name="AppsBox" IsReadOnly="True" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12" BorderThickness="0" MaxHeight="140"
-                 VerticalScrollBarVisibility="Auto" Background="{DynamicResource Ui.Panel}" Foreground="{DynamicResource Ui.Text}" Padding="8" TextWrapping="NoWrap" />
-      </Expander>
-
-      <TextBox Grid.Row="2" x:Name="LogBox" IsReadOnly="True" FontFamily="{StaticResource Mono.FontFamily}" FontSize="12"
-               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-               Background="{DynamicResource Ui.Panel}" Foreground="{DynamicResource Ui.Text}" BorderBrush="{DynamicResource Ui.Border}" Padding="8" />
-    </Grid>
+    <Border Style="{StaticResource UiSectionCard}" Padding="4" Margin="0">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="8,4,4,8" BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,0,0,1">
+          <DockPanel>
+            <TextBlock x:Name="FilterLabel" Text="{loc:Tr Diag_Filter}" Style="{StaticResource FieldLabel}" />
+            <TextBox x:Name="LogFilterBox" Style="{StaticResource UiTextBox}" AutomationProperties.LabeledBy="{Binding ElementName=FilterLabel}"
+                     TextChanged="OnFilterChanged" />
+          </DockPanel>
+        </Border>
+        <TextBox x:Name="LogBox" Style="{StaticResource ReportText}" AutomationProperties.Name="{loc:Tr Diag_Log}" />
+      </DockPanel>
+    </Border>
   </DockPanel>
 </Window>

@@ -147,13 +147,35 @@ function vocabRemoveSense(msg) {
   });
 }
 
+const MAX_REVIEW_ATTEMPTS = 128;
+const completedReviewAttempts = new Map();
+
+function rememberReviewAttempt(attemptId, result) {
+  if (!attemptId) return;
+  completedReviewAttempts.delete(attemptId);
+  completedReviewAttempts.set(attemptId, result);
+  while (completedReviewAttempts.size > MAX_REVIEW_ATTEMPTS) {
+    const oldest = completedReviewAttempts.keys().next().value;
+    completedReviewAttempts.delete(oldest);
+  }
+}
+
 // From the vocabulary page (the offline review): counts one answer on one entry.
+// Optional attemptId deduplicates retries after a lost receipt so the same click is never counted twice.
 function vocabReview(msg) {
   if (!msg || typeof msg.id !== "string" || msg.id === "" || typeof msg.correct !== "boolean") return Promise.resolve({ ok: false, reason: "invalid" });
+  const attemptId = typeof msg.attemptId === "string" && msg.attemptId.trim() !== "" ? msg.attemptId.trim() : "";
   return updateVocabulary((entries) => {
+    if (attemptId && completedReviewAttempts.has(attemptId)) {
+      const prev = completedReviewAttempts.get(attemptId);
+      const current = entries.find((e) => e.id === msg.id);
+      return { result: { ok: true, deduplicated: true, review: current ? current.review : prev.review } };
+    }
     const out = V.recordReview(entries, msg.id, msg.correct, new Date().toISOString());
     if (out.result !== "recorded") return { result: { ok: false, reason: "missing" } };
-    return { entries: out.entries, result: { ok: true, review: out.entries.find((e) => e.id === msg.id).review } };
+    const recorded = { ok: true, review: out.entries.find((e) => e.id === msg.id).review };
+    rememberReviewAttempt(attemptId, recorded);
+    return { entries: out.entries, result: recorded };
   });
 }
 

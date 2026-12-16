@@ -16,6 +16,7 @@ using BiliIndexTranslate.App.Uia;
 using BiliIndexTranslate.App.Updates;
 using BiliIndexTranslate.App.Vision;
 using BiliIndexTranslate.App.Vocabulary;
+using BiliIndexTranslate.Core.ContextExplain;
 using BiliIndexTranslate.Core.Diagnostics;
 using BiliIndexTranslate.Core.Geometry;
 using BiliIndexTranslate.Core.Localization;
@@ -48,12 +49,18 @@ internal sealed class AppHost : IDisposable
     private readonly AppSupportRegistry _registry = new();
     private readonly SettingsStore _store;
     private readonly VocabularyStore _vocabulary;
+    private readonly LookupHistory _lookupHistory;
+    private readonly string _lookupHistoryPath;
+    private readonly QuickTranslateHistory _quickHistory;
+    private readonly string _quickHistoryPath;
     private AppSettings _settings = new AppSettings().Normalize();
 
     private readonly TranslationCache _cache = new(500, TimeSpan.FromHours(24));
     private readonly HttpTranslationTransport _transport = new();
     private readonly OpenAiCompatibleTranslator _translator;
     private readonly StudyCardService _studyService;
+    private readonly ContextExplainService _contextExplainService;
+    private readonly ContextExplainSessionCoordinator _contextExplainCoordinator;
     private readonly VisionTranslationService _visionService;
     private readonly TranslationCoordinator _coordinator;
 
@@ -76,6 +83,7 @@ internal sealed class AppHost : IDisposable
 
     private long _stabTimerId;
     private long _graceSelectionId;
+    private PxPoint? _dragStart;
     private long _triggerTimestamp;
     private long _requestStartTimestamp; // network requests only (not cache hits); cleared once the first text is on screen
     private VisionController _vision = null!;
@@ -99,8 +107,24 @@ internal sealed class AppHost : IDisposable
         _openDiagnostics = openDiagnostics;
         _store = new SettingsStore(Path.Combine(dataDir, "settings.json"), new DpapiSecretProtector());
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
+        _lookupHistoryPath = Path.Combine(dataDir, "lookup-history.json");
+        try { _lookupHistory = LookupHistory.LoadFromFile(_lookupHistoryPath); }
+        catch (Exception ex)
+        {
+            _log.Warn("lookup", $"history load failed ({ex.GetType().Name})");
+            _lookupHistory = new LookupHistory();
+        }
+        _quickHistoryPath = Path.Combine(dataDir, "quick-history.json");
+        try { _quickHistory = QuickTranslateHistory.LoadFromFile(_quickHistoryPath); }
+        catch (Exception ex)
+        {
+            _log.Info("quick", $"history load failed ({ex.GetType().Name})");
+            _quickHistory = new QuickTranslateHistory();
+        }
         _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20), new HttpRetry(log: m => _log.Info("translate", m)));
         _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30), new HttpRetry(log: m => _log.Info("study", m)));
+        _contextExplainService = new ContextExplainService(_transport, timeout: TimeSpan.FromSeconds(30), retry: new HttpRetry(log: m => _log.Info("deep-read", m)));
+        _contextExplainCoordinator = new ContextExplainSessionCoordinator(_contextExplainService);
         _visionService = new VisionTranslationService(_transport, TimeSpan.FromSeconds(35), new HttpRetry(log: m => _log.Info("vision", m)));
         _coordinator = new TranslationCoordinator(_translator, _cache, Post, _timings, _log, maxConcurrency: 2, postPartial: PostBackground);
         _theme = new ThemeManager(app) { Log = message => _log.Info("app", "theme: " + message) };
@@ -167,7 +191,33 @@ internal sealed class AppHost : IDisposable
                     req = req with { Model = modelOverride };
                 return _studyService.GenerateAsync(req, ct, onPartial);
             },
-            new VocabularyCardActions(_vocabulary, () => _settings));
+            new VocabularyCardActions(_vocabulary, () => _settings),
+            (selId, reqId, span, ct) =>
+            {
+                var s = _settings;
+                var target = s.ResolvedTargetLanguage;
+                var req = new ContextExplainRequest(
+                    selId,
+                    reqId,
+                    span,
+                    s.ApiFormat,
+                    s.BaseUrl,
+                    s.ApiKey,
+                    s.Model,
+                    target.Code,
+                    target.PromptName,
+                    s.SourceLanguage,
+                    s.UseRelay,
+                    s.RelayPrefix,
+                    ServiceConfigId: $"{s.ApiFormat}:{s.UseRelay}",
+                    GlossaryText: null,
+                    IncludeGlossary: false);
+                return _contextExplainCoordinator.ExplainActiveAsync(req, ct);
+            },
+            () => _contextExplainCoordinator.CancelActive(),
+            () => ContextExplainService.IsProtocolSupported(_settings.ApiFormat),
+            () => _settings.GlossaryText,
+            SaveGlossary);
         _popup.Configure(_settings.TextScale, _settings.ShowOriginalByDefault);
         _vision = new VisionController(
             _popup,
@@ -180,6 +230,7 @@ internal sealed class AppHost : IDisposable
             PostBackground,
             Dispatch,
             (title, message, warning) => _tray.ShowNotice(title, message, warning: warning));
+        _popup.LookupCompleted += RecordLookup;
         _popup.PinRequested += () =>
         {
             if (_vision.IsActive) { _vision.Deactivate(); _popup.Detach(); return; }
@@ -195,6 +246,7 @@ internal sealed class AppHost : IDisposable
             if (_vision.RetryLast()) return;
             Dispatch(new SessionEvent.UserRetry());
         };
+        _popup.RereadRequested += RereadSelection;
         _popup.SettingsRequested += _windows.OpenSettings;
         _popup.TextScaleChanged += scale => { _settings.TextScale = scale; _saver.ScheduleSave(); };
         _popup.ShowOriginalChanged += show => { _settings.ShowOriginalByDefault = show; _saver.ScheduleSave(); };
@@ -212,10 +264,12 @@ internal sealed class AppHost : IDisposable
         _hooks.WheelOverPopup += (delta, ctrl) => _popup.HandleWheel(delta, ctrl);
         _hooks.HotkeyStatusChanged += OnHotkeyStatus;
         _hooks.SnipHotkeyStatusChanged += OnSnipHotkeyStatus;
+        _hooks.QuickTranslateHotkeyStatusChanged += OnQuickTranslateHotkeyStatus;
         _hooks.Start();
         if (!_hooks.HooksInstalled) _log.Error("input", _hooks.HookError ?? "input hooks not installed");
         ApplyHotkey();
         ApplySnipHotkey();
+        ApplyQuickTranslateHotkey();
 
         _tracker = new SourceWindowTracker();
         _tracker.ForegroundChanged += OnForegroundChanged;
@@ -231,9 +285,12 @@ internal sealed class AppHost : IDisposable
         _tray.SnipRegionRequested += _vision.StartSnip;
         _tray.OcrCopyRequested += _vision.StartOcrCopy;
         _tray.TranslateClipboardRequested += TranslateClipboard;
+        _tray.QuickTranslateRequested += OpenQuickTranslate;
         _tray.SettingsRequested += _windows.OpenSettings;
         _tray.DiagnosticsRequested += _windows.OpenDiagnostics;
+        _tray.LookupHistoryRequested += () => _windows.OpenLookupHistory(_lookupHistory, StarLookup, SaveLookupHistory);
         _tray.VocabularyRequested += _windows.OpenVocabulary;
+        _tray.ReviewRequested += _windows.OpenMiniReview;
         _tray.WelcomeRequested +=() => _windows.OpenWelcome(force: true);
         _tray.ExitRequested += Exit;
 
@@ -394,6 +451,79 @@ internal sealed class AppHost : IDisposable
         return new TranslationRequest(text.Trim(), lang.Code, lang.PromptName, s.SourceLanguage, s.Model, s.BaseUrl, s.UseRelay, s.RelayPrefix, s.ApiKey, s.GlossaryText, s.ApiFormat, s.CustomTemplate);
     }
 
+    private void RecordLookup(SelectionSnapshot snapshot, string translation, bool isVision)
+    {
+        var app = snapshot.ProcessName;
+        if (!isVision && string.IsNullOrWhiteSpace(app)) app = CurrentAppName() ?? string.Empty;
+        if (_lookupHistory.Add(snapshot.Text, translation, _settings.ResolvedTargetLanguage.Code,
+            app ?? string.Empty, isVision, DateTimeOffset.Now))
+            SaveLookupHistory();
+    }
+
+    private void SaveLookupHistory()
+    {
+        var staged = _lookupHistoryPath + ".tmp";
+        try
+        {
+            _lookupHistory.SaveToFile(staged);
+            File.Move(staged, _lookupHistoryPath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("lookup", $"history save failed ({ex.GetType().Name})");
+            try { File.Delete(staged); } catch (Exception) { /* Best effort. */ }
+        }
+    }
+
+    private void StarLookup(LookupHistoryEntry entry)
+    {
+        if (_vocabulary.Contains(VocabularyKind.Sentence, entry.SourceText, entry.TargetLanguageCode)) return;
+        var sentence = VocabularyEntry.ForSentence(entry.SourceText, entry.Translation,
+            _settings.SourceLanguage, entry.TargetLanguageCode);
+        if (_vocabulary.Add(sentence) is null)
+            throw new InvalidOperationException(Loc.T("Vocab_SaveFailed"));
+    }
+
+    private void OpenQuickTranslate(PasteTarget beforeMenu)
+    {
+        _windows.OpenQuickTranslate(beforeMenu, TranslateQuickAsync,
+            () => _tray.ShowNotice(Loc.T("Quick_Title"), Loc.T("Quick_ClipboardOnly")));
+        // AppWindows owns the palette lifetime. Reuse this host's history across palette instances.
+        foreach (var palette in _app.Windows.OfType<QuickTranslateWindow>())
+            palette.AttachHistory(_quickHistory, SaveQuickHistory);
+    }
+
+    private bool SaveQuickHistory()
+    {
+        var staged = _quickHistoryPath + ".tmp";
+        try
+        {
+            _quickHistory.SaveToFile(staged);
+            File.Move(staged, _quickHistoryPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log.Info("quick", $"history save failed ({ex.GetType().Name})");
+            try { File.Delete(staged); } catch (Exception) { }
+            return false;
+        }
+    }
+
+    private Task<TranslationResult> TranslateQuickAsync(string text, TargetLanguage target, QuickTranslateTone tone, Action<string>? onPartial, CancellationToken ct)
+    {
+        // The palette detects its own direction even when reading has a fixed source language.
+        var request = BuildRequest(text, _settings) with
+        {
+            SourceLanguage = "auto",
+            TargetLanguageCode = target.Code,
+            TargetLanguagePromptName = target.PromptName,
+            ToneInstruction = _settings.ApiFormat == ApiFormat.OpenAi
+                ? QuickTranslateTonePolicy.BuildSystemInstruction(tone, target) : null,
+        };
+        return _translator.TranslateAsync(request, ct, onPartial);
+    }
+
     private void StartTranslation(long requestId, SelectionSnapshot snapshot)
     {
         var request = BuildRequest(snapshot.Text, _settings);
@@ -452,6 +582,7 @@ internal sealed class AppHost : IDisposable
         switch (e.Signal)
         {
             case InputSignal.MouseDown:
+                _dragStart = e.Point;
                 if (!_popup.HitTest(e.Point))
                 {
                     if (_popup.IsStudyVisible) _popup.HideStudy();
@@ -462,18 +593,21 @@ internal sealed class AppHost : IDisposable
 
             case InputSignal.MouseUp:
                 if (_popup.HitTest(e.Point)) return;
-                _probes.NotePointer(e.Point);
+                _probes.NotePointer(e.Point, _dragStart);
+                _dragStart = null;
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.MouseUp));
                 break;
 
             case InputSignal.KeyUpSelection:
+                if (_popup.IsEditingGlossary) return;
                 _probes.NoteSelectionKey();
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.KeyUp));
                 break;
 
             case InputSignal.Escape:
+                if (_popup.TryCloseGlossaryEditor()) return;
                 if (_popup.IsStudyVisible) _popup.HideStudy();
                 if (_vision.IsActive) { _vision.Dismiss(); break; }
                 Dispatch(new SessionEvent.EscapePressed());
@@ -486,6 +620,10 @@ internal sealed class AppHost : IDisposable
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
                 break;
 
+            case InputSignal.QuickTranslateHotkey:
+                if (_settings.QuickTranslateHotkeyEnabled) OpenQuickTranslate(default);
+                break;
+
             case InputSignal.SnipHotkey:
                 if (!_settings.SnipHotkeyEnabled) return;
                 _vision.StartSnip();
@@ -495,7 +633,7 @@ internal sealed class AppHost : IDisposable
 
     private void OnUiaSelectionChanged()
     {
-        if (!_settings.UseUiaSelectionEvents || _hooks.IsLeftButtonDown) return; // mouse-up will probe
+        if (!_settings.UseUiaSelectionEvents || _hooks.IsLeftButtonDown || _popup.IsEditingGlossary) return; // mouse-up will probe
         _triggerTimestamp = Stopwatch.GetTimestamp();
         Dispatch(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent));
     }
@@ -508,6 +646,45 @@ internal sealed class AppHost : IDisposable
         var root = hwnd == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
         var isSource = _tracker.IsTracking && (root == _tracker.Root || hwnd == _tracker.Root);
         Dispatch(new SessionEvent.ForegroundChanged(isOurs || isSource));
+    }
+
+    private bool _rereading;
+
+    // Only the labelled button invokes this path. Auto selection must never synthesize Ctrl+C.
+    private async void RereadSelection(PopupWindow window)
+    {
+        if (_rereading) return;
+        _rereading = true;
+        try
+        {
+            if (_vision.IsActive || _session.State != SessionState.ShowingTranslation
+                || _session.CurrentSelection is not { Origin: SelectionOrigin.UiAutomation } source) return;
+            var id = _session.CurrentSelectionId;
+            bool IsSource() => source.SourceWindow != 0 && NativeMethods.GetForegroundWindow().ToInt64() == source.SourceWindow;
+            if (!IsSource()) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+
+            string? text;
+            try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+            catch (Exception ex)
+            {
+                _log.Warn("reread", $"clipboard capture failed: {ex.GetType().Name}: {ex.Message}");
+                text = null;
+            }
+            if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
+                || _vision.IsActive || !IsSource()) return;
+            if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+            if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
+            if (SelectionSummary.IsEquivalentText(text, source.Text)) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
+
+            _probes.SetPendingClipboardText(text);
+            _triggerTimestamp = Stopwatch.GetTimestamp();
+            Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("reread", $"selection reread failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally { _rereading = false; }
     }
 
     private void TranslateClipboard()
@@ -542,6 +719,29 @@ internal sealed class AppHost : IDisposable
 
     // ---- settings --------------------------------------------------------------------------------------
 
+    private bool SaveGlossary(string glossary)
+    {
+        // SettingsSaver writes the current settings and reports store failures. Keep the card and
+        // its draft open on failure, and don't let a later scheduled save persist a rejected edit.
+        var previous = _settings.GlossaryText;
+        _settings.GlossaryText = glossary;
+        if (_saver.TrySave(false) is not null)
+        {
+            _settings.GlossaryText = previous;
+            return false;
+        }
+        ClearServiceCaches();
+        return true;
+    }
+
+    private void ClearServiceCaches()
+    {
+        _cache.Clear();
+        _studyService.ClearVolatileCache();
+        _contextExplainService.ClearCache();
+        _visionService.ClearVolatileCache();
+    }
+
     /// <summary>Applies the settings and writes them to disk. Returns why they could not be written, or null.</summary>
     private string? ApplySettings(AppSettings next, bool notifySession, bool notifySaveFailure = true)
     {
@@ -557,6 +757,10 @@ internal sealed class AppHost : IDisposable
         _updates?.Configure(_settings.AutoCheckForUpdates);
         if (previous.Hotkey != _settings.Hotkey || previous.HotkeyEnabled != _settings.HotkeyEnabled) ApplyHotkey();
         if (previous.SnipHotkey != _settings.SnipHotkey || previous.SnipHotkeyEnabled != _settings.SnipHotkeyEnabled) ApplySnipHotkey();
+        if (previous.QuickTranslateHotkey != _settings.QuickTranslateHotkey || previous.QuickTranslateHotkeyEnabled != _settings.QuickTranslateHotkeyEnabled)
+            ApplyQuickTranslateHotkey();
+        if (previous.TargetLanguage != _settings.TargetLanguage || previous.ApiFormat != _settings.ApiFormat)
+            _windows.RefreshQuickTranslateSettings();
         if (previous.UseUiaSelectionEvents != _settings.UseUiaSelectionEvents) _observer.SetSelectionEvents(_settings.UseUiaSelectionEvents);
         if (previous.DiagnosticsFileLogging != _settings.DiagnosticsFileLogging) ConfigureFileLogging(_settings.DiagnosticsFileLogging);
 
@@ -566,8 +770,8 @@ internal sealed class AppHost : IDisposable
                              || previous.ApiFormat != _settings.ApiFormat || previous.CustomTemplate != _settings.CustomTemplate;
         if (serviceChanged)
         {
-            _studyService.ClearVolatileCache();
-            _visionService.ClearVolatileCache();
+            ClearServiceCaches();
+            if (previous.GlossaryText != _settings.GlossaryText) _popup.RefreshGlossaries();
             _log.Info("settings", $"service: format={_settings.ApiFormat} target={_settings.TargetLanguage} model={_settings.Model} vision={_settings.VisionModel} relay={_settings.UseRelay} host={ServiceLabels.HostOf(_settings)}");
         }
         if (notifySession) Dispatch(new SessionEvent.SettingsChanged());
@@ -584,6 +788,31 @@ internal sealed class AppHost : IDisposable
     {
         if (_settings.SnipHotkeyEnabled && HotkeyParser.TryParse(_settings.SnipHotkey, out var spec)) _hooks.SetSnipHotkey(spec);
         else _hooks.SetSnipHotkey(null);
+    }
+
+    private void ApplyQuickTranslateHotkey()
+    {
+        var enabled = _settings.QuickTranslateHotkeyEnabled;
+        if (enabled && HotkeyParser.TryParse(_settings.QuickTranslateHotkey, out var spec))
+            _hooks.SetQuickTranslateHotkey(spec);
+        else
+        {
+            _hooks.SetQuickTranslateHotkey(null);
+            _windows.SetQuickTranslateHotkeyStatus(enabled ? Loc.T("Settings_QuickShortcutInvalid") : null);
+        }
+    }
+
+    private void OnQuickTranslateHotkeyStatus(string display, string? error)
+    {
+        if (!_settings.QuickTranslateHotkeyEnabled || !HotkeyParser.TryParse(_settings.QuickTranslateHotkey, out var spec)
+            || spec.Display != display) return;
+        if (error is null) _log.Info("hotkey", $"quick translate {display} registered");
+        else
+        {
+            _log.Warn("hotkey", error);
+            _tray.ShowNotice(Loc.T("App_ShortcutUnavailable"), Loc.T("App_QuickShortcutUnavailableHint", error), warning: true);
+        }
+        _windows.SetQuickTranslateHotkeyStatus(error);
     }
 
     private void OnHotkeyStatus(string display, string? error)
@@ -672,6 +901,8 @@ internal sealed class AppHost : IDisposable
 
         SafeDispose(_vision);
         _studyService.ClearVolatileCache();
+        _contextExplainCoordinator.Dispose();
+        _contextExplainService.ClearCache();
         _visionService.ClearVolatileCache();
         _activateWait?.Unregister(null);
         _activateEvent?.Dispose();
@@ -679,6 +910,7 @@ internal sealed class AppHost : IDisposable
         SafeDispose(_tracker);
         SafeDispose(_observer);
         SafeDispose(_coordinator);
+        if (_popup is not null) _popup.LookupCompleted -= RecordLookup;
         SafeDispose(_popup);
         SafeDispose(_speech);
         _windows.CloseAll();

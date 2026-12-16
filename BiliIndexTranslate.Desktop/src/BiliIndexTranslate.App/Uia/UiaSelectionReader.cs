@@ -132,18 +132,12 @@ internal sealed class UiaSelectionReader
         var rootWindow = hwnd == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
         if (rootWindow == IntPtr.Zero) rootWindow = hwnd;
 
-        string text;
-        double[]? quads;
+        SelectedRanges? selected;
         try
         {
-            var selection = pattern.GetSelection();
-            if (selection is null || selection.Length == 0) return new ProbeOutcome.NoSelection();
-            var range = selection.GetElement(0);
-            if (range is null) return new ProbeOutcome.NoSelection();
-            text = range.GetText(policy.MaxChars + 1) ?? string.Empty;
-            if (text.AsSpan().Trim().IsEmpty) return new ProbeOutcome.NoSelection();
-            if (text.Length > policy.MaxChars) return new ProbeOutcome.Skipped($"selection longer than {policy.MaxChars} characters");
-            quads = range.GetBoundingRectangles() as double[];
+            selected = ReadSelectedRanges(pattern, policy.MaxChars);
+            if (selected is null) return new ProbeOutcome.Skipped($"selection longer than {policy.MaxChars} characters");
+            if (string.IsNullOrWhiteSpace(selected.Text)) return new ProbeOutcome.NoSelection();
         }
         catch (COMException ex)
         {
@@ -157,7 +151,8 @@ internal sealed class UiaSelectionReader
         if (elementRect.IsEmpty && rootWindow != IntPtr.Zero && NativeMethods.GetWindowRect(rootWindow, out var wr))
             elementRect = new PxRect(wr.Left, wr.Top, wr.Right, wr.Bottom);
 
-        var lines = SelectionAnchor.FromUiaArray(quads);
+        var text = selected.Text;
+        var lines = selected.Rects;
         var anchor = SelectionAnchor.Compute(lines, elementRect.IsEmpty ? null : elementRect);
         var lineHeight = anchor?.LineHeight ?? 0;
         var editableKind = SelectionPolicy.ClassifyEditable(editable, elementRect.Height, lineHeight);
@@ -172,7 +167,7 @@ internal sealed class UiaSelectionReader
             ProcessInfo.NameOf(pid),
             editableKind,
             SelectionOrigin.UiAutomation,
-            sw.Elapsed.TotalMilliseconds);
+            sw.Elapsed.TotalMilliseconds) { RangeCount = selected.Count };
         return new ProbeOutcome.Selected(snapshot);
     }
 
@@ -201,20 +196,29 @@ internal sealed class UiaSelectionReader
         }
     }
 
+    private static SelectedRanges? ReadSelectedRanges(IUIAutomationTextPattern pattern, int maxChars)
+    {
+        var selection = pattern.GetSelection();
+        if (selection is null) return new SelectedRanges("", [], 0);
+        const TextPatternRangeEndpoint start = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;
+        const TextPatternRangeEndpoint end = TextPatternRangeEndpoint.TextPatternRangeEndpoint_End;
+        return SelectedRanges.Read<IUIAutomationTextRange>(selection.Length, maxChars,
+            i => selection.GetElement(i), (r, limit) => r.GetText(limit),
+            r => r.GetBoundingRectangles() as double[],
+            (a, b) => a.CompareEndpoints(start, b, start),
+            (a, b) => a.CompareEndpoints(end, b, start) == 0);
+    }
+
     private static GeometryUpdate ReadGeometry(TrackedSelection tracked, ReaderPolicy policy)
     {
-        var selection = tracked.Pattern.GetSelection();
-        if (selection is null || selection.Length == 0) return new GeometryUpdate.Cleared();
-        var range = selection.GetElement(0);
-        if (range is null) return new GeometryUpdate.Cleared();
-        var text = range.GetText(policy.MaxChars + 1) ?? string.Empty;
-        if (text.AsSpan().Trim().IsEmpty) return new GeometryUpdate.Cleared();
-        if (!string.Equals(text, tracked.Text, StringComparison.Ordinal)) return new GeometryUpdate.SelectionChanged();
+        var selected = ReadSelectedRanges(tracked.Pattern, policy.MaxChars);
+        if (selected is null) return new GeometryUpdate.SelectionChanged();
+        if (string.IsNullOrWhiteSpace(selected.Text)) return new GeometryUpdate.Cleared();
+        if (!string.Equals(selected.Text, tracked.Text, StringComparison.Ordinal)) return new GeometryUpdate.SelectionChanged();
 
         var rect = SafeCurrentRect(tracked.Element);
         if (!rect.IsEmpty) tracked.ElementRect = rect;
-        var quads = range.GetBoundingRectangles() as double[];
-        var anchor = SelectionAnchor.Compute(SelectionAnchor.FromUiaArray(quads), tracked.ElementRect.IsEmpty ? null : tracked.ElementRect);
+        var anchor = SelectionAnchor.Compute(selected.Rects, tracked.ElementRect.IsEmpty ? null : tracked.ElementRect);
         return anchor is null ? new GeometryUpdate.NoVisibleRects() : new GeometryUpdate.Rects(anchor);
     }
 

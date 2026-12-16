@@ -263,7 +263,12 @@ public class AppMatrixTests
                 Assert.Contains(SelectionApp.Line, body);
                 break;
             case Gesture.Drag:
-                Assert.Contains("Quick", body);
+                // The gesture covers 60% of the line. Allow font-dependent subword boundaries,
+                // but never accept one word or a match in the system prompt.
+                var text = SelectedText(body).Trim();
+                Assert.StartsWith("Quick brown fox jumps", text);
+                Assert.StartsWith(text, SelectionApp.Line);
+                Assert.NotEqual(SelectionApp.Line, text);
                 break;
             case Gesture.Keyboard:
                 Assert.Contains(SelectionApp.Line, body);

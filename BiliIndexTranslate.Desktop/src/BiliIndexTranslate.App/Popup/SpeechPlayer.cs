@@ -115,7 +115,11 @@ internal sealed class SpeechPlayer : IDisposable
         _disposed = true;
         try
         {
-            _player?.Dispose();
+            if (_player is not null)
+            {
+                _player.MediaFailed -= OnMediaFailed;
+                _player.Dispose();
+            }
         }
         catch (Exception)
         {

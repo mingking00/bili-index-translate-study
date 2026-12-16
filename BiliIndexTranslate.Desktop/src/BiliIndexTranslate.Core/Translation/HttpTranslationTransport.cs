@@ -146,17 +146,18 @@ public sealed class HttpTranslationTransport : ISseTranslationTransport, IRawTra
             {
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 var totalChars = 0;
+                var ending = StreamEnding.EndOfStream;
                 while (await reader.ReadLineAsync(cts.Token).ConfigureAwait(false) is { } line)
                 {
                     cts.CancelAfter(timeout); // the stream is alive: allow the full time for the next line
                     totalChars += line.Length;
-                    if (totalChars > MaxBodyBytes) break;
+                    if (totalChars > MaxBodyBytes) { ending = StreamEnding.SizeLimit; break; }
                     var kind = ReadSseLine(line, out var data);
-                    if (kind == SseLineKind.Done) break; // anything after the terminator is not part of this completion
+                    if (kind == SseLineKind.Done) { ending = StreamEnding.Done; break; } // anything after the terminator is not part of this completion
                     if (kind == SseLineKind.Data)
                         onDataLine(data!);
                 }
-                return new TransportResponse(status, string.Empty, contentType, RetryAfterOf(response));
+                return new TransportResponse(status, string.Empty, contentType, RetryAfterOf(response)) { Ending = ending };
             }
 
             var body = await ReadCappedAsync(stream, cts.Token).ConfigureAwait(false);
