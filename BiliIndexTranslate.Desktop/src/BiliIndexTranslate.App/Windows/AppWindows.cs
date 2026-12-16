@@ -51,6 +51,7 @@ internal sealed class AppWindows
     private QuickTranslateWindow? _quickTranslateWindow;
     private SettingsWindow? _settingsWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
+    private LookupHistoryWindow? _lookupHistoryWindow;
     private VocabularyWindow? _vocabularyWindow;
     private MiniReviewWindow? _miniReviewWindow;
     private WelcomeWindow? _welcomeWindow;
@@ -167,6 +168,19 @@ internal sealed class AppWindows
         _diagnosticsWindow.Show();
     }
 
+    public void OpenLookupHistory(LookupHistory history, Action<LookupHistoryEntry>? onStar, Action? onSave)
+    {
+        if (_lookupHistoryWindow is null)
+        {
+            _lookupHistoryWindow = new LookupHistoryWindow(history, onStar, onSave);
+            _lookupHistoryWindow.Closed += (_, _) => _lookupHistoryWindow = null;
+            _lookupHistoryWindow.Show();
+        }
+        if (_lookupHistoryWindow.WindowState == System.Windows.WindowState.Minimized)
+            _lookupHistoryWindow.WindowState = System.Windows.WindowState.Normal;
+        _lookupHistoryWindow.Activate();
+    }
+
     public void OpenVocabulary()
     {
         if (_vocabularyWindow is { IsLoaded: true })
@@ -219,6 +233,7 @@ internal sealed class AppWindows
         CloseWindow(ref _quickTranslateWindow);
         CloseWindow(ref _settingsWindow);
         CloseWindow(ref _diagnosticsWindow);
+        CloseWindow(ref _lookupHistoryWindow);
         CloseWindow(ref _vocabularyWindow);
         CloseWindow(ref _miniReviewWindow);
         CloseWindow(ref _welcomeWindow);

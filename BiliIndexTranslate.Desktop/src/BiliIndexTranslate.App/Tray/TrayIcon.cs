@@ -46,6 +46,8 @@ internal sealed class TrayIcon : IDisposable
         settings.Click += (_, _) => SettingsRequested?.Invoke();
         var diagnostics = new ToolStripMenuItem(Loc.T("Tray_Diagnostics"));
         diagnostics.Click += (_, _) => DiagnosticsRequested?.Invoke();
+        var lookupHistory = new ToolStripMenuItem(Loc.T("Lookup_Title"));
+        lookupHistory.Click += (_, _) => LookupHistoryRequested?.Invoke();
         var vocabulary = new ToolStripMenuItem(Loc.T("Tray_Vocabulary"));
         vocabulary.Click += (_, _) => VocabularyRequested?.Invoke();
         var review = new ToolStripMenuItem(Loc.T("Tray_Review"));
@@ -64,7 +66,7 @@ internal sealed class TrayIcon : IDisposable
         {
             _updateItem, _updateSeparator,
             _autoItem, _appItem, new ToolStripSeparator(),
-            snip, ocrCopy, clipboard, quickTranslate, new ToolStripSeparator(),
+            snip, ocrCopy, clipboard, quickTranslate, lookupHistory, new ToolStripSeparator(),
             settings, diagnostics, vocabulary, review, welcome, new ToolStripSeparator(),
             exit,
         });
@@ -96,6 +98,7 @@ internal sealed class TrayIcon : IDisposable
             quickTranslate.Text = Loc.T("Tray_QuickTranslate");
             settings.Text = Loc.T("Tray_Settings");
             diagnostics.Text = Loc.T("Tray_Diagnostics");
+            lookupHistory.Text = Loc.T("Lookup_Title");
             vocabulary.Text = Loc.T("Tray_Vocabulary");
             review.Text = Loc.T("Tray_Review");
             welcome.Text = Loc.T("Tray_Welcome");
@@ -114,6 +117,7 @@ internal sealed class TrayIcon : IDisposable
     public event Action<PasteTarget>? QuickTranslateRequested;
     public event Action? SettingsRequested;
     public event Action? DiagnosticsRequested;
+    public event Action? LookupHistoryRequested;
     public event Action? VocabularyRequested;
     public event Action? ReviewRequested;
     public event Action? WelcomeRequested;

@@ -49,6 +49,8 @@ internal sealed class AppHost : IDisposable
     private readonly AppSupportRegistry _registry = new();
     private readonly SettingsStore _store;
     private readonly VocabularyStore _vocabulary;
+    private readonly LookupHistory _lookupHistory;
+    private readonly string _lookupHistoryPath;
     private readonly QuickTranslateHistory _quickHistory;
     private readonly string _quickHistoryPath;
     private AppSettings _settings = new AppSettings().Normalize();
@@ -105,6 +107,13 @@ internal sealed class AppHost : IDisposable
         _openDiagnostics = openDiagnostics;
         _store = new SettingsStore(Path.Combine(dataDir, "settings.json"), new DpapiSecretProtector());
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
+        _lookupHistoryPath = Path.Combine(dataDir, "lookup-history.json");
+        try { _lookupHistory = LookupHistory.LoadFromFile(_lookupHistoryPath); }
+        catch (Exception ex)
+        {
+            _log.Warn("lookup", $"history load failed ({ex.GetType().Name})");
+            _lookupHistory = new LookupHistory();
+        }
         _quickHistoryPath = Path.Combine(dataDir, "quick-history.json");
         try { _quickHistory = QuickTranslateHistory.LoadFromFile(_quickHistoryPath); }
         catch (Exception ex)
@@ -221,6 +230,7 @@ internal sealed class AppHost : IDisposable
             PostBackground,
             Dispatch,
             (title, message, warning) => _tray.ShowNotice(title, message, warning: warning));
+        _popup.LookupCompleted += RecordLookup;
         _popup.PinRequested += () =>
         {
             if (_vision.IsActive) { _vision.Deactivate(); _popup.Detach(); return; }
@@ -278,6 +288,7 @@ internal sealed class AppHost : IDisposable
         _tray.QuickTranslateRequested += OpenQuickTranslate;
         _tray.SettingsRequested += _windows.OpenSettings;
         _tray.DiagnosticsRequested += _windows.OpenDiagnostics;
+        _tray.LookupHistoryRequested += () => _windows.OpenLookupHistory(_lookupHistory, StarLookup, SaveLookupHistory);
         _tray.VocabularyRequested += _windows.OpenVocabulary;
         _tray.ReviewRequested += _windows.OpenMiniReview;
         _tray.WelcomeRequested +=() => _windows.OpenWelcome(force: true);
@@ -438,6 +449,39 @@ internal sealed class AppHost : IDisposable
     {
         var lang = s.ResolvedTargetLanguage;
         return new TranslationRequest(text.Trim(), lang.Code, lang.PromptName, s.SourceLanguage, s.Model, s.BaseUrl, s.UseRelay, s.RelayPrefix, s.ApiKey, s.GlossaryText, s.ApiFormat, s.CustomTemplate);
+    }
+
+    private void RecordLookup(SelectionSnapshot snapshot, string translation, bool isVision)
+    {
+        var app = snapshot.ProcessName;
+        if (!isVision && string.IsNullOrWhiteSpace(app)) app = CurrentAppName() ?? string.Empty;
+        if (_lookupHistory.Add(snapshot.Text, translation, _settings.ResolvedTargetLanguage.Code,
+            app ?? string.Empty, isVision, DateTimeOffset.Now))
+            SaveLookupHistory();
+    }
+
+    private void SaveLookupHistory()
+    {
+        var staged = _lookupHistoryPath + ".tmp";
+        try
+        {
+            _lookupHistory.SaveToFile(staged);
+            File.Move(staged, _lookupHistoryPath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("lookup", $"history save failed ({ex.GetType().Name})");
+            try { File.Delete(staged); } catch (Exception) { /* Best effort. */ }
+        }
+    }
+
+    private void StarLookup(LookupHistoryEntry entry)
+    {
+        if (_vocabulary.Contains(VocabularyKind.Sentence, entry.SourceText, entry.TargetLanguageCode)) return;
+        var sentence = VocabularyEntry.ForSentence(entry.SourceText, entry.Translation,
+            _settings.SourceLanguage, entry.TargetLanguageCode);
+        if (_vocabulary.Add(sentence) is null)
+            throw new InvalidOperationException(Loc.T("Vocab_SaveFailed"));
     }
 
     private void OpenQuickTranslate(PasteTarget beforeMenu)
@@ -866,6 +910,7 @@ internal sealed class AppHost : IDisposable
         SafeDispose(_tracker);
         SafeDispose(_observer);
         SafeDispose(_coordinator);
+        if (_popup is not null) _popup.LookupCompleted -= RecordLookup;
         SafeDispose(_popup);
         SafeDispose(_speech);
         _windows.CloseAll();

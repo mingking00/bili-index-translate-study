@@ -105,6 +105,7 @@ internal sealed class PopupPresenter : IDisposable
         if (_deepRead.Result is { } result) _deepReadOwner?.RefreshDeepReadSave(result);
     }
 
+    public event Action<SelectionSnapshot, string, bool>? LookupCompleted;
     public event Action? PinRequested;
     public event Action? CloseRequested;
     public event Action? RetryRequested;
@@ -327,6 +328,8 @@ internal sealed class PopupPresenter : IDisposable
         if (result.UnconfirmedEnd) w.ShowNotice(Loc.T("Popup_Unconfirmed"));
         Present(snapshot.Anchor, firstShow: !_visible);
         _timings.Record(TimingCategory.Render, sw.Elapsed.TotalMilliseconds);
+        if (snapshot.Origin != SelectionOrigin.Demo)
+            LookupCompleted?.Invoke(snapshot, result.Translation, snapshot.Origin == SelectionOrigin.ScreenSnip);
     }
 
     /// <summary>Text that is still being generated. Not timed: render time is recorded for the final result only.</summary>
@@ -346,6 +349,7 @@ internal sealed class PopupPresenter : IDisposable
         var w = Window;
         w.ShowTranslation(snapshot, translation, caption, partial);
         Present(snapshot.Anchor, firstShow: !_visible);
+        if (!partial) LookupCompleted?.Invoke(snapshot, translation, true);
     }
 
     public void ShowError(SelectionSnapshot snapshot, TranslationError error, string? caption)
