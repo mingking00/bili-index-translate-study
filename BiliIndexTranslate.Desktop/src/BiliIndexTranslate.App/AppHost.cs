@@ -206,7 +206,9 @@ internal sealed class AppHost : IDisposable
                 return _contextExplainCoordinator.ExplainActiveAsync(req, ct);
             },
             () => _contextExplainCoordinator.CancelActive(),
-            () => ContextExplainService.IsProtocolSupported(_settings.ApiFormat));
+            () => ContextExplainService.IsProtocolSupported(_settings.ApiFormat),
+            () => _settings.GlossaryText,
+            SaveGlossary);
         _popup.Configure(_settings.TextScale, _settings.ShowOriginalByDefault);
         _vision = new VisionController(
             _popup,
@@ -554,12 +556,14 @@ internal sealed class AppHost : IDisposable
                 break;
 
             case InputSignal.KeyUpSelection:
+                if (_popup.IsEditingGlossary) return;
                 _probes.NoteSelectionKey();
                 _triggerTimestamp = Stopwatch.GetTimestamp();
                 Dispatch(new SessionEvent.TriggerReceived(TriggerKind.KeyUp));
                 break;
 
             case InputSignal.Escape:
+                if (_popup.TryCloseGlossaryEditor()) return;
                 if (_popup.IsStudyVisible) _popup.HideStudy();
                 if (_vision.IsActive) { _vision.Dismiss(); break; }
                 Dispatch(new SessionEvent.EscapePressed());
@@ -585,7 +589,7 @@ internal sealed class AppHost : IDisposable
 
     private void OnUiaSelectionChanged()
     {
-        if (!_settings.UseUiaSelectionEvents || _hooks.IsLeftButtonDown) return; // mouse-up will probe
+        if (!_settings.UseUiaSelectionEvents || _hooks.IsLeftButtonDown || _popup.IsEditingGlossary) return; // mouse-up will probe
         _triggerTimestamp = Stopwatch.GetTimestamp();
         Dispatch(new SessionEvent.TriggerReceived(TriggerKind.UiaEvent));
     }
@@ -671,6 +675,29 @@ internal sealed class AppHost : IDisposable
 
     // ---- settings --------------------------------------------------------------------------------------
 
+    private bool SaveGlossary(string glossary)
+    {
+        // SettingsSaver writes the current settings and reports store failures. Keep the card and
+        // its draft open on failure, and don't let a later scheduled save persist a rejected edit.
+        var previous = _settings.GlossaryText;
+        _settings.GlossaryText = glossary;
+        if (_saver.TrySave(false) is not null)
+        {
+            _settings.GlossaryText = previous;
+            return false;
+        }
+        ClearServiceCaches();
+        return true;
+    }
+
+    private void ClearServiceCaches()
+    {
+        _cache.Clear();
+        _studyService.ClearVolatileCache();
+        _contextExplainService.ClearCache();
+        _visionService.ClearVolatileCache();
+    }
+
     /// <summary>Applies the settings and writes them to disk. Returns why they could not be written, or null.</summary>
     private string? ApplySettings(AppSettings next, bool notifySession, bool notifySaveFailure = true)
     {
@@ -699,9 +726,8 @@ internal sealed class AppHost : IDisposable
                              || previous.ApiFormat != _settings.ApiFormat || previous.CustomTemplate != _settings.CustomTemplate;
         if (serviceChanged)
         {
-            _studyService.ClearVolatileCache();
-            _contextExplainService.ClearCache();
-            _visionService.ClearVolatileCache();
+            ClearServiceCaches();
+            if (previous.GlossaryText != _settings.GlossaryText) _popup.RefreshGlossaries();
             _log.Info("settings", $"service: format={_settings.ApiFormat} target={_settings.TargetLanguage} model={_settings.Model} vision={_settings.VisionModel} relay={_settings.UseRelay} host={ServiceLabels.HostOf(_settings)}");
         }
         if (notifySession) Dispatch(new SessionEvent.SettingsChanged());

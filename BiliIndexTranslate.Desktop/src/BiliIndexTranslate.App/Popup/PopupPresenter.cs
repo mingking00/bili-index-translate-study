@@ -35,6 +35,8 @@ internal sealed class PopupPresenter : IDisposable
     private readonly Func<long, long, ContextTargetSpan, CancellationToken, Task<ContextExplainResult?>>? _contextExplainProvider;
     private readonly Action? _cancelContextExplain;
     private readonly Func<bool>? _isDeepReadAvailable;
+    private readonly Func<string?>? _readGlossary;
+    private readonly Func<string, bool>? _saveGlossary;
     private readonly Dispatcher _dispatcher;
     private readonly List<PopupWindow> _pinned = new();
     private readonly List<PopupWindow> _spatial = new();
@@ -69,7 +71,9 @@ internal sealed class PopupPresenter : IDisposable
         VocabularyCardActions? vocabulary = null,
         Func<long, long, ContextTargetSpan, CancellationToken, Task<ContextExplainResult?>>? contextExplainProvider = null,
         Action? cancelContextExplain = null,
-        Func<bool>? isDeepReadAvailable = null)
+        Func<bool>? isDeepReadAvailable = null,
+        Func<string?>? readGlossary = null,
+        Func<string, bool>? saveGlossary = null)
     {
         _monitors = monitors;
         _log = log;
@@ -81,6 +85,8 @@ internal sealed class PopupPresenter : IDisposable
         _contextExplainProvider = contextExplainProvider;
         _cancelContextExplain = cancelContextExplain;
         _isDeepReadAvailable = isDeepReadAvailable;
+        _readGlossary = readGlossary;
+        _saveGlossary = saveGlossary;
         _deepRead = new DeepReadController(() => _cancelContextExplain?.Invoke());
         _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         if (_vocabulary is not null) _vocabulary.Changed += OnVocabularyChanged;
@@ -196,6 +202,9 @@ internal sealed class PopupPresenter : IDisposable
         w.RereadRequested += () => { if (ReferenceEquals(w, _window) && _visible) RereadRequested?.Invoke(w); };
         w.SettingsRequested += () => SettingsRequested?.Invoke();
         w.StudyRequested += () => ToggleStudy(w);
+        // Spatial snips also deliver their final translation directly to the card.
+        w.TranslationReady += () => RefreshGlossary(w);
+        w.GlossaryEditRequested += (source, target) => EditGlossary(w, source, target);
         w.DeepReadRequested += () => ToggleDeepRead(w);
         w.DeepReadTokenPicked += (idx, shift) => PickDeepReadToken(w, idx, shift);
         w.DeepReadConfirmRequested += () => ConfirmDeepRead(w);
@@ -208,6 +217,7 @@ internal sealed class PopupPresenter : IDisposable
         w.SizeChanged += (_, _) =>
         {
             if (ReferenceEquals(w, _window) && _visible && !_placing) Replace();
+            else if (_pinned.Contains(w)) PublishRects();
             if (_studyVisible && ReferenceEquals(w, _studyOwner) && _studyWindow is { HasBeenDragged: false }) PlaceStudy(animate: false);
         };
         w.Moved += () =>
@@ -216,6 +226,74 @@ internal sealed class PopupPresenter : IDisposable
             PublishRects();
         };
         return w;
+    }
+
+    private void RefreshGlossary(PopupWindow card)
+    {
+        if (_readGlossary is null || card.CurrentTranslation is not { } translation) return;
+        var glossary = _readGlossary();
+        var source = card.CurrentSource;
+        card.SetGlossaryState(GlossaryEngine.MatchHits(glossary, source),
+            GlossaryQuickEditor.CanQuickLock(source, translation),
+            GlossaryQuickEditor.FindExactRule(glossary, source));
+        if (card.IsGlossaryEditing) card.RefreshGlossaryUnlock(glossary);
+    }
+
+    internal void RefreshGlossaries()
+    {
+        foreach (var card in AllSurfaces().OfType<PopupWindow>()) RefreshGlossary(card);
+    }
+
+    // A null target removes the rule. An empty string explicitly locks the original spelling.
+    private void EditGlossary(PopupWindow owner, string source, string? target)
+    {
+        if (_readGlossary is null || _saveGlossary is null) return;
+        var current = _readGlossary();
+        string updated;
+        string notice;
+        if (target is null)
+        {
+            var removal = GlossaryQuickEditor.RemoveRule(current, source);
+            if (!removal.Removed)
+            {
+                RefreshGlossary(owner);
+                owner.ShowNotice(Loc.T("Glossary_Invalid"));
+                return;
+            }
+            updated = removal.UpdatedGlossary;
+            notice = Loc.T("Glossary_Removed", source);
+        }
+        else
+        {
+            var edit = GlossaryQuickEditor.UpsertRule(current, source, target);
+            if (edit.Outcome == GlossaryUpsertOutcome.Invalid)
+            {
+                owner.ShowNotice(Loc.T("Glossary_Invalid"));
+                return;
+            }
+            updated = edit.UpdatedGlossary;
+            notice = Loc.T("Glossary_Saved", edit.NormalizedSource, edit.NormalizedTarget);
+        }
+        if (updated != current && !_saveGlossary(updated))
+        {
+            owner.ShowNotice(Loc.T("Glossary_SaveFailed"));
+            return;
+        }
+        owner.CloseGlossaryEditor();
+        RefreshGlossaries();
+        owner.ShowNotice(notice);
+    }
+
+    private PopupWindow? ActiveGlossaryEditor => AllSurfaces().OfType<PopupWindow>()
+        .FirstOrDefault(w => w.IsGlossaryEditing && w.IsActive);
+
+    internal bool IsEditingGlossary => ActiveGlossaryEditor is not null;
+
+    internal bool TryCloseGlossaryEditor()
+    {
+        if (ActiveGlossaryEditor is not { } editor) return false;
+        editor.CloseGlossaryEditor();
+        return true;
     }
 
     // ---- state entry points (UI thread) ----------------------------------------------------------

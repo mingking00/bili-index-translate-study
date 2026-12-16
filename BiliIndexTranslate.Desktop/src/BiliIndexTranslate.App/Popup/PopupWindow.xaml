@@ -63,6 +63,7 @@
           <RowDefinition Height="*" />     <!-- translation -->
           <RowDefinition Height="Auto" />  <!-- original text -->
           <RowDefinition Height="Auto" />  <!-- footer -->
+          <RowDefinition Height="Auto" />  <!-- glossary -->
           <RowDefinition Height="Auto" />  <!-- speech / action notice -->
           <RowDefinition Height="Auto" />  <!-- familiar words -->
           <RowDefinition Height="Auto" />  <!-- R1 deep-read inline panel -->
@@ -142,15 +143,19 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <Button x:Name="GlossaryLockBar" Grid.Column="1" Style="{StaticResource DeepReadChip}"
+                    FontSize="11" Padding="7,2" Margin="0,0,2,0" VerticalAlignment="Center"
+                    Focusable="False" IsTabStop="False" Visibility="Collapsed" Click="OnGlossaryLockClick" />
             <TextBlock x:Name="Caption" Grid.Column="0" Foreground="{DynamicResource Popup.TextFaint}" FontSize="11" VerticalAlignment="Center" FontFamily="{StaticResource Ui.FontFamily}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
-            <Button x:Name="DeepReadButton" Grid.Column="1" Style="{StaticResource TextActionButton}" Padding="6,2" Margin="4,0,2,0"
+            <Button x:Name="DeepReadButton" Grid.Column="2" Style="{StaticResource TextActionButton}" Padding="6,2" Margin="4,0,2,0"
                     Visibility="Collapsed" VerticalAlignment="Center" FontSize="11"
                     Content="{loc:Tr DeepRead_Open}"
                     ToolTip="{loc:Tr DeepRead_OpenTip}"
                     AutomationProperties.Name="{loc:Tr DeepRead_OpenAria}"
                     Click="OnDeepReadClick" />
-            <Button x:Name="StudyButton" Grid.Column="2" Style="{StaticResource TextActionButton}" Padding="7,2" Margin="4,0,2,0"
+            <Button x:Name="StudyButton" Grid.Column="3" Style="{StaticResource TextActionButton}" Padding="7,2" Margin="4,0,2,0"
                     Visibility="Collapsed" VerticalAlignment="Center"
                     ToolTip="{loc:Tr Popup_StudyTip}"
                     Click="OnStudyClick" AutomationProperties.Name="{loc:Tr Popup_StudyAria}">
@@ -159,7 +164,7 @@
                 <TextBlock Text="{loc:Tr Popup_StudyLabel}" FontSize="11" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <StackPanel x:Name="Controls" Grid.Column="3" Orientation="Horizontal" Opacity="0" VerticalAlignment="Center" Margin="2,0,-4,0">
+            <StackPanel x:Name="Controls" Grid.Column="4" Orientation="Horizontal" Opacity="0" VerticalAlignment="Center" Margin="2,0,-4,0">
               <Button x:Name="OriginalButton" Style="{StaticResource IconButton}" Content="&#xE8D2;" ToolTip="{loc:Tr Popup_ShowOriginal}" Click="OnOriginalClick" AutomationProperties.Name="{loc:Tr Popup_ShowOriginal}" />
               <Button x:Name="SpeakButton" Style="{StaticResource IconButton}" Content="&#xE767;" ToolTip="{loc:Tr Popup_Speak}" Click="OnSpeakClick" Visibility="Collapsed" AutomationProperties.Name="{loc:Tr Popup_Speak}" />
               <Button x:Name="CopyButton" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{loc:Tr Popup_Copy}" Click="OnCopyClick" AutomationProperties.Name="{loc:Tr Popup_Copy}" />
@@ -170,8 +175,58 @@
           </Grid>
         </StackPanel>
 
+        <StackPanel x:Name="GlossarySection" Grid.Row="4" SizeChanged="OnGlossarySizeChanged"
+                    TextElement.FontFamily="{StaticResource Ui.FontFamily}">
+          <DockPanel x:Name="GlossaryBar" Visibility="Collapsed" Margin="0,7,0,0">
+            <TextBlock Text="{loc:Tr Glossary_Label}" FontSize="11.5" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Popup.Accent}" Margin="0,0,9,0" />
+            <Border x:Name="GlossaryOverflow" DockPanel.Dock="Right" CornerRadius="11" Padding="7,2"
+                    VerticalAlignment="Center" Background="{DynamicResource Popup.SurfaceAlt}"
+                    Visibility="Collapsed" ToolTipService.ShowDuration="30000">
+              <TextBlock x:Name="GlossaryCount" Foreground="{DynamicResource Popup.TextSecondary}" FontSize="11.5" />
+            </Border>
+            <Grid x:Name="GlossaryChips" HorizontalAlignment="Left" />
+          </DockPanel>
+          <Grid x:Name="GlossaryEditorPanel" Visibility="Collapsed" Margin="0,8,0,1">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" MaxWidth="96" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" MinWidth="96" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="GlossarySource" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       FontSize="12" Foreground="{DynamicResource Popup.TextSecondary}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            <TextBlock Grid.Column="1" Text="→" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Popup.TextFaint}" />
+            <Grid Grid.Column="2">
+              <TextBox x:Name="GlossaryTarget" Style="{StaticResource UiTextBox}" Padding="7,3" MinHeight="26"
+                       FontSize="12.5" VerticalContentAlignment="Center" TextWrapping="NoWrap" AcceptsReturn="False"
+                       ToolTip="{loc:Tr Glossary_Hint}" AutomationProperties.LabeledBy="{Binding ElementName=GlossarySource}"
+                       AutomationProperties.HelpText="{loc:Tr Glossary_Hint}" />
+              <TextBlock Text="{loc:Tr Glossary_Hint}" Margin="9,0,4,0" VerticalAlignment="Center" FontSize="11.5"
+                         Foreground="{DynamicResource Popup.TextFaint}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=GlossaryTarget}" Value="">
+                        <Setter Property="Visibility" Value="Visible" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+            <Button Grid.Column="3" Style="{StaticResource DeepReadActiveChip}" Margin="7,0,0,0" Padding="10,3"
+                    VerticalAlignment="Center" Content="{loc:Tr Common_Save}" Click="OnGlossarySaveClick" />
+            <Button x:Name="GlossaryUnlock" Grid.Column="4" Style="{StaticResource TextActionButton}" Margin="4,0,0,0"
+                    Padding="5,3" VerticalAlignment="Center" Visibility="Collapsed" FontSize="11.5"
+                    Content="{loc:Tr Glossary_Unlock}" Click="OnGlossaryUnlockClick" />
+          </Grid>
+        </StackPanel>
+
         <!-- Notice (long / actionable feedback such as a missing TTS voice) -->
-        <Border x:Name="NoticeBanner" Grid.Row="4" Visibility="Collapsed"
+        <Border x:Name="NoticeBanner" Grid.Row="5" Visibility="Collapsed"
                 BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0"
                 Margin="0,6,0,0" Padding="0,6,0,0">
           <Grid>
@@ -191,7 +246,7 @@
           </Grid>
         </Border>
 
-        <ScrollViewer x:Name="EchoScroll" Grid.Row="5" Style="{StaticResource ThinScrollViewer}" Visibility="Collapsed"
+        <ScrollViewer x:Name="EchoScroll" Grid.Row="6" Style="{StaticResource ThinScrollViewer}" Visibility="Collapsed"
                       Focusable="False" IsTabStop="False" SizeChanged="OnEchoSizeChanged">
           <Border BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0" Margin="0,5,0,0" Padding="0,6,0,0">
             <StackPanel>
@@ -227,7 +282,7 @@
         </ScrollViewer>
 
         <!-- R1 Deep Read: local target picking, single-sentence send confirmation, meaning and evidence clues -->
-        <Border x:Name="DeepReadPanel" Grid.Row="6" Visibility="Collapsed"
+        <Border x:Name="DeepReadPanel" Grid.Row="7" Visibility="Collapsed"
                 BorderBrush="{DynamicResource Popup.Divider}" BorderThickness="0,1,0,0"
                 Margin="0,8,0,0" Padding="0,8,0,2">
           <Grid>

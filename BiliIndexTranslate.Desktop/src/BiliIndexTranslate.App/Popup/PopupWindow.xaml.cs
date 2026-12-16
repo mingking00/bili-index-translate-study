@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -23,9 +24,7 @@ using BiliIndexTranslate.App.Localization;
 namespace BiliIndexTranslate.App.Popup;
 
 /// <summary>
-/// The reading card. A non-activating, tool-style, topmost WPF window: it never takes keyboard focus,
-/// never appears in Alt+Tab or the taskbar, and all of its controls are non-focusable so that a click
-/// inside it leaves the source application's focus and selection untouched.
+/// The reading card stays non-activating except during explicit inline glossary editing.
 /// </summary>
 public partial class PopupWindow : Window, IPopupSurface
 {
@@ -68,8 +67,11 @@ public partial class PopupWindow : Window, IPopupSurface
         Card.MouseLeftButtonDown += OnCardMouseDown;
         Card.MouseMove += OnCardMouseMove;
         Card.MouseLeftButtonUp += OnCardMouseUp;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ResetGlossary(); };
     }
 
+    internal event Action? TranslationReady;
+    internal event Action<string, string?>? GlossaryEditRequested;
     public event Action? CopyRequested;
     public event Action? PinRequested;
     public event Action? CloseRequested;
@@ -105,28 +107,29 @@ public partial class PopupWindow : Window, IPopupSurface
         if (Hwnd != IntPtr.Zero) return;
         var helper = new WindowInteropHelper(this);
         Hwnd = helper.EnsureHandle();
-        ApplyNonActivatingStyles();
+        ApplyActivationStyle(editing: IsGlossaryEditing);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         Hwnd = new WindowInteropHelper(this).Handle;
-        ApplyNonActivatingStyles();
+        ApplyActivationStyle(editing: IsGlossaryEditing);
         if (PresentationSource.FromVisual(this) is HwndSource source) source.AddHook(WndProc);
     }
 
-    private void ApplyNonActivatingStyles()
+    private void ApplyActivationStyle(bool editing)
     {
         if (Hwnd == IntPtr.Zero) return;
         var ex = NativeMethods.GetWindowLongPtrW(Hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
-        ex |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_TOPMOST;
+        ex |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_TOPMOST;
+        ex = editing ? ex & ~(long)NativeMethods.WS_EX_NOACTIVATE : ex | NativeMethods.WS_EX_NOACTIVATE;
         NativeMethods.SetWindowLongPtrW(Hwnd, NativeMethods.GWL_EXSTYLE, new IntPtr(ex));
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == NativeMethods.WM_MOUSEACTIVATE)
+        if (msg == NativeMethods.WM_MOUSEACTIVATE && !IsGlossaryEditing)
         {
             handled = true;
             return new IntPtr(NativeMethods.MA_NOACTIVATE);
@@ -159,6 +162,7 @@ public partial class PopupWindow : Window, IPopupSurface
         SetSmartExtract(null);
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
+        ResetGlossary();
         ClearEcho();
         _layout = ReadingLayoutClassifier.Classify(snapshot.Text, null);
         SelectionBar.Visibility = Visibility.Collapsed;
@@ -196,6 +200,7 @@ public partial class PopupWindow : Window, IPopupSurface
             SetSnipOriginal(false);
         }
         SetSmartExtract(partial ? null : VisionSmartExtract.TryExtract(CurrentSource, CurrentTranslation));
+        ResetGlossary();
         ClearEcho();
         if (!partial && hasSource) RefreshEcho();
         _layout = ReadingLayoutClassifier.Classify(hasSource ? snapshot.Text : translation, translation);
@@ -230,7 +235,11 @@ public partial class PopupWindow : Window, IPopupSurface
         RenderReadingText(translation);
         ApplyTypography();
         // Screen readers hear only the finished translation, never each streamed partial.
-        if (!partial) RaiseLiveRegionChanged(TranslationText);
+        if (!partial)
+        {
+            TranslationReady?.Invoke();
+            RaiseLiveRegionChanged(TranslationText);
+        }
     }
 
     /// <summary>
@@ -252,6 +261,7 @@ public partial class PopupWindow : Window, IPopupSurface
         SetSmartExtract(null);
         CurrentSource = snapshot.Text;
         CurrentTranslation = null;
+        ResetGlossary();
         ClearEcho();
         _layout = ReadingLayout.Paragraph;
         ErrorTitle.Text = error.Kind switch
@@ -366,15 +376,17 @@ public partial class PopupWindow : Window, IPopupSurface
         ApplyBodyHeightBudget();
     }
 
+    private void OnGlossarySizeChanged(object sender, SizeChangedEventArgs e) => ApplyBodyHeightBudget();
+
     private void OnEchoSizeChanged(object sender, SizeChangedEventArgs e) => ApplyBodyHeightBudget();
 
     private void ApplyBodyHeightBudget()
     {
-        var remaining = _maxBodyHeight;
+        var remaining = Math.Max(48, _maxBodyHeight - GlossarySection.ActualHeight);
         if (EchoScroll.Visibility == Visibility.Visible)
         {
             var reserve = DeepReadPanel.Visibility == Visibility.Visible ? 130 : 48;
-            EchoScroll.MaxHeight = Math.Clamp(_maxBodyHeight - reserve, 48, 195);
+            EchoScroll.MaxHeight = Math.Clamp(remaining - reserve, 48, 195);
             remaining = Math.Max(48, remaining - EchoScroll.ActualHeight);
         }
         if (DeepReadPanel.Visibility == Visibility.Visible)
@@ -612,6 +624,137 @@ public partial class PopupWindow : Window, IPopupSurface
 
     private Style ChipStyle(bool selected) => (Style)FindResource(selected ? "DeepReadActiveChip" : "DeepReadChip");
 
+    private GlossaryEntry? _exactRule;
+    private IntPtr _previousForeground;
+    internal bool IsGlossaryEditing => GlossaryEditorPanel.Visibility == Visibility.Visible;
+
+    public void SetGlossaryState(IReadOnlyList<GlossaryEntry>? hits, bool canQuickLock, GlossaryEntry? exactRule)
+    {
+        _exactRule = exactRule;
+        GlossaryLockBar.Visibility = canQuickLock || exactRule is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (GlossaryLockBar.Visibility == Visibility.Visible)
+        {
+            GlossaryLockBar.Style = ChipStyle(exactRule is not null);
+            Loc.Bind(GlossaryLockBar, ContentControl.ContentProperty, exactRule is null ? "Glossary_Lock" : "Glossary_Locked");
+        }
+
+        GlossaryChips.Children.Clear();
+        GlossaryChips.ColumnDefinitions.Clear();
+        GlossaryBar.Visibility = hits is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        GlossaryOverflow.Visibility = Visibility.Collapsed;
+        GlossaryOverflow.ToolTip = null;
+        if (hits is not { Count: > 0 }) return;
+
+        static string Label(GlossaryEntry rule) => rule.Source == rule.Target ? rule.Source : $"{rule.Source} → {rule.Target}";
+        const int limit = 3;
+        foreach (var rule in hits.Take(limit))
+        {
+            var label = Label(rule);
+            var chip = new Button
+            {
+                Style = ChipStyle(false), Focusable = false, IsTabStop = false, ToolTip = label,
+                Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
+                FontSize = 11.5, Margin = new Thickness(0, 0, 4, 0), MaxWidth = 180,
+            };
+            AutomationProperties.SetName(chip, label);
+            chip.Click += (_, _) => ToggleGlossaryEditor(rule);
+            // Let long labels share the available width without stretching short pills.
+            chip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Grid.SetColumn(chip, GlossaryChips.ColumnDefinitions.Count);
+            GlossaryChips.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = chip.DesiredSize.Width });
+            GlossaryChips.Children.Add(chip);
+        }
+        if (hits.Count > limit)
+        {
+            GlossaryCount.Text = $"+{hits.Count - limit}";
+            GlossaryOverflow.ToolTip = string.Join(Environment.NewLine, hits.Select(Label));
+            GlossaryOverflow.Visibility = Visibility.Visible;
+        }
+    }
+
+    internal void RefreshGlossaryUnlock(string? glossary) =>
+        GlossaryUnlock.Visibility = GlossaryQuickEditor.FindExactRule(glossary, GlossarySource.Text) is null
+            ? Visibility.Collapsed : Visibility.Visible;
+
+    private void ResetGlossary()
+    {
+        CloseGlossaryEditor();
+        if (GlossaryBar.Visibility == Visibility.Visible || GlossaryLockBar.Visibility == Visibility.Visible)
+            SetGlossaryState(null, false, null);
+    }
+
+    private void OnGlossaryLockClick(object sender, RoutedEventArgs e) => ToggleGlossaryEditor(_exactRule);
+
+    private void ToggleGlossaryEditor(GlossaryEntry? rule)
+    {
+        if (IsGlossaryEditing && GlossarySource.Text == (rule?.Source ?? CurrentSource?.Trim()))
+            CloseGlossaryEditor();
+        else
+            OpenGlossaryEditor(rule?.Source, rule?.Target, rule is not null);
+    }
+
+    public void OpenGlossaryEditor(string? sourceOverride = null, string? targetOverride = null, bool isExistingRule = false)
+    {
+        var rule = sourceOverride is null ? _exactRule : null;
+        var source = sourceOverride ?? rule?.Source ?? CurrentSource?.Trim();
+        if (string.IsNullOrWhiteSpace(source)) return;
+        GlossarySource.Text = source;
+        GlossaryTarget.IsUndoEnabled = false;
+        GlossaryTarget.Text = targetOverride ?? rule?.Target ?? CurrentTranslation ?? string.Empty;
+        GlossaryTarget.IsUndoEnabled = true;
+        GlossaryUnlock.Visibility = isExistingRule || rule is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (!IsGlossaryEditing)
+        {
+            _previousForeground = NativeMethods.GetForegroundWindow();
+            GlossaryEditorPanel.Visibility = Visibility.Visible;
+            ApplyActivationStyle(editing: true);
+        }
+        if (IsVisible) Activate();
+        GlossaryTarget.Focus();
+        GlossaryTarget.SelectAll();
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    internal void CloseGlossaryEditor()
+    {
+        if (!IsGlossaryEditing) return;
+        GlossaryEditorPanel.Visibility = Visibility.Collapsed;
+        GlossarySource.Text = string.Empty;
+        GlossaryTarget.Clear();
+        GlossaryTarget.IsUndoEnabled = false;
+        GlossaryTarget.IsUndoEnabled = true;
+        GlossaryUnlock.Visibility = Visibility.Collapsed;
+        ApplyActivationStyle(editing: false);
+        if (_previousForeground != IntPtr.Zero && NativeMethods.GetForegroundWindow() == Hwnd)
+            SetForegroundWindow(_previousForeground);
+        _previousForeground = IntPtr.Zero;
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (!IsGlossaryEditing) return;
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            // Give the global Escape signal first refusal, with a fallback when hooks are unavailable.
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseGlossaryEditor));
+        }
+        else if (e.Key == Key.Enter && GlossaryTarget.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            SaveGlossaryRule();
+        }
+    }
+
+    private void SaveGlossaryRule() => GlossaryEditRequested?.Invoke(GlossarySource.Text, GlossaryTarget.Text);
+    private void OnGlossarySaveClick(object sender, RoutedEventArgs e) => SaveGlossaryRule();
+    private void OnGlossaryUnlockClick(object sender, RoutedEventArgs e) => GlossaryEditRequested?.Invoke(GlossarySource.Text, null);
+
     internal void RefreshDeepReadSave(ContextExplainResult result)
     {
         DeepReadSaveButton.Visibility = VocabularyActions is null ? Visibility.Collapsed : Visibility.Visible;
@@ -795,7 +938,8 @@ public partial class PopupWindow : Window, IPopupSurface
     // Pinned windows can be dragged by their card; the window is never activated while dragging.
     private void OnCardMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!IsPinned || e.OriginalSource is DependencyObject d && FindAncestor<ButtonBase>(d) is not null) return;
+        if (!IsPinned || GlossaryEditorPanel.IsMouseOver ||
+            e.OriginalSource is DependencyObject d && FindAncestor<ButtonBase>(d) is not null) return;
         _dragging = true;
         _dragStart = PointToScreenPhysical(e.GetPosition(this));
         NativeMethods.GetWindowRect(Hwnd, out var r);
