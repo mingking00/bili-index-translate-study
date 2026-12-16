@@ -49,6 +49,8 @@ internal sealed class AppHost : IDisposable
     private readonly AppSupportRegistry _registry = new();
     private readonly SettingsStore _store;
     private readonly VocabularyStore _vocabulary;
+    private readonly QuickTranslateHistory _quickHistory;
+    private readonly string _quickHistoryPath;
     private AppSettings _settings = new AppSettings().Normalize();
 
     private readonly TranslationCache _cache = new(500, TimeSpan.FromHours(24));
@@ -103,6 +105,13 @@ internal sealed class AppHost : IDisposable
         _openDiagnostics = openDiagnostics;
         _store = new SettingsStore(Path.Combine(dataDir, "settings.json"), new DpapiSecretProtector());
         _vocabulary = new VocabularyStore(Path.Combine(dataDir, "vocabulary.json"), _log);
+        _quickHistoryPath = Path.Combine(dataDir, "quick-history.json");
+        try { _quickHistory = QuickTranslateHistory.LoadFromFile(_quickHistoryPath); }
+        catch (Exception ex)
+        {
+            _log.Info("quick", $"history load failed ({ex.GetType().Name})");
+            _quickHistory = new QuickTranslateHistory();
+        }
         _translator = new OpenAiCompatibleTranslator(_transport, TimeSpan.FromSeconds(20), new HttpRetry(log: m => _log.Info("translate", m)));
         _studyService = new StudyCardService(_transport, TimeSpan.FromSeconds(30), new HttpRetry(log: m => _log.Info("study", m)));
         _contextExplainService = new ContextExplainService(_transport, timeout: TimeSpan.FromSeconds(30), retry: new HttpRetry(log: m => _log.Info("deep-read", m)));
@@ -430,8 +439,30 @@ internal sealed class AppHost : IDisposable
     }
 
     private void OpenQuickTranslate(PasteTarget beforeMenu)
-        => _windows.OpenQuickTranslate(beforeMenu, TranslateQuickAsync,
+    {
+        _windows.OpenQuickTranslate(beforeMenu, TranslateQuickAsync,
             () => _tray.ShowNotice(Loc.T("Quick_Title"), Loc.T("Quick_ClipboardOnly")));
+        // AppWindows owns the palette lifetime. Reuse this host's history across palette instances.
+        foreach (var palette in _app.Windows.OfType<QuickTranslateWindow>())
+            palette.AttachHistory(_quickHistory, SaveQuickHistory);
+    }
+
+    private bool SaveQuickHistory()
+    {
+        var staged = _quickHistoryPath + ".tmp";
+        try
+        {
+            _quickHistory.SaveToFile(staged);
+            File.Move(staged, _quickHistoryPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log.Info("quick", $"history save failed ({ex.GetType().Name})");
+            try { File.Delete(staged); } catch (Exception) { }
+            return false;
+        }
+    }
 
     private Task<TranslationResult> TranslateQuickAsync(string text, TargetLanguage target, QuickTranslateTone tone, Action<string>? onPartial, CancellationToken ct)
     {

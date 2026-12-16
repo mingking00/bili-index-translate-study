@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -21,6 +22,8 @@ public partial class QuickTranslateWindow : Window
     private readonly SpeechPlayer _speech;
     private readonly QuickTranslateAsync _translate;
     private readonly Action _onClipboardOnly;
+    private QuickTranslateHistory? _history;
+    private Func<bool>? _saveHistory;
     private PasteTarget _previousForeground;
     private string _defaultTargetCode;
     private string? _manualTargetCode;
@@ -39,10 +42,83 @@ public partial class QuickTranslateWindow : Window
         _defaultTargetCode = defaultTargetCode;
         ConfigureToneBar(format);
         _target = ResolveTarget();
-        InputBox.TextChanged += (_, _) => _ = TranslateAsync(debounce: true);
+        InputBox.TextChanged += OnInputChanged;
+        RefreshHistory();
+        PropertyChangedEventManager.AddHandler(Loc.Instance, OnLanguageChanged, nameof(Loc.Language));
         Loaded += (_, _) => InputBox.Focus();
         Closed += (_, _) => CancelCurrent();
     }
+
+    internal void AttachHistory(QuickTranslateHistory history, Func<bool> saveHistory)
+    {
+        _history = history;
+        _saveHistory = saveHistory;
+        RefreshHistory();
+    }
+
+    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e) => RefreshHistory();
+
+    private void RefreshHistory()
+    {
+        var count = _history?.Items.Count ?? 0;
+        HistoryToggle.Content = count == 0 ? Loc.T("Quick_Recent") : Loc.T("Quick_RecentCount", count);
+        ClearHistoryButton.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        HistoryEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (HistoryToggle.IsChecked != true) return;
+
+        static string Preview(string text) => text.ReplaceLineEndings(" ").Replace('\t', ' ');
+        HistoryRows.ItemsSource = _history?.Items.Select(item =>
+        {
+            var source = Preview(item.SourceText);
+            var result = Preview(item.Translation);
+            var tone = item.Tone switch
+            {
+                QuickTranslateTone.Natural => Loc.T("Quick_ToneNatural"),
+                QuickTranslateTone.Academic => Loc.T("Quick_ToneAcademic"),
+                QuickTranslateTone.Concise => Loc.T("Quick_ToneConcise"),
+                _ => Loc.T("Quick_ToneDefault"),
+            };
+            var badge = $"{item.TargetLanguageCode.ToUpperInvariant()} · {tone}";
+            return new { Item = item, Source = source, Result = result, Badge = badge, Preview = $"{source} → {result} · {badge}" };
+        }).ToArray();
+        HistoryScroll.ScrollToTop();
+    }
+
+    private void OnHistoryOpened(object sender, RoutedEventArgs e) => RefreshHistory();
+
+    private void HistoryChanged()
+    {
+        RefreshHistory();
+        if (_saveHistory?.Invoke() == false) ShowNotice(Loc.T("Quick_HistorySaveFailed"));
+    }
+
+    private void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        _history?.Clear();
+        HistoryChanged();
+        HistoryToggle.Focus();
+    }
+
+    private void OnRestoreHistory(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: QuickTranslateHistoryItem item }) return;
+        CancelCurrent();
+        // Restoring a finished result must not queue either a translation or a back-translation.
+        InputBox.TextChanged -= OnInputChanged;
+        try { InputBox.Text = item.SourceText; }
+        finally { InputBox.TextChanged += OnInputChanged; }
+        _manualTargetCode = item.TargetLanguageCode;
+        _tone = item.Tone;
+        foreach (var option in ToneBar.Children.OfType<RadioButton>())
+            if (Equals(option.Tag, _tone)) option.IsChecked = true;
+        PrepareOutput();
+        ShowOutput(item.Translation);
+        HistoryToggle.IsChecked = false;
+        InputBox.Focus();
+        InputBox.CaretIndex = InputBox.Text.Length;
+    }
+
+    private void OnInputChanged(object sender, TextChangedEventArgs e) => _ = TranslateAsync(debounce: true);
 
     internal void Open(PasteTarget previousForeground)
     {
@@ -102,9 +178,8 @@ public partial class QuickTranslateWindow : Window
         _speaking = false;
     }
 
-    private async Task TranslateAsync(bool debounce = false)
+    private string PrepareOutput()
     {
-        CancelCurrent();
         _target = ResolveTarget();
         var text = InputBox.Text.Trim();
         Placeholder.Visibility = InputBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -113,9 +188,17 @@ public partial class QuickTranslateWindow : Window
         ShowOutput(string.Empty);
         ErrorPanel.Visibility = Visibility.Collapsed;
         OutputCard.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (text.Length == 0) return;
-
+        LoadingDots.Visibility = Visibility.Collapsed;
         OutputScroll.ScrollToTop();
+        return text;
+    }
+
+    private async Task TranslateAsync(bool debounce = false)
+    {
+        CancelCurrent();
+        var text = PrepareOutput();
+        if (text.Length == 0) return;
+        var tone = ToneBar.IsEnabled ? _tone : QuickTranslateTone.Default;
         LoadingDots.Visibility = Visibility.Visible;
         using var request = new CancellationTokenSource();
         _pending = request;
@@ -126,10 +209,16 @@ public partial class QuickTranslateWindow : Window
         {
             if (debounce) await Task.Delay(350, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            var result = await _translate(text, _target, _tone, relay.Offer, request.Token);
+            var result = await _translate(text, _target, tone, relay.Offer, request.Token);
             if (_pending != request) return;
             ShowOutput(result.Translation);
             if (result.UnconfirmedEnd) ShowNotice(Loc.T("Popup_Unconfirmed"));
+            else if (!string.IsNullOrWhiteSpace(result.Translation))
+            {
+                _history ??= new QuickTranslateHistory();
+                _history.Add(text, result.Translation, _target.Code, tone, DateTimeOffset.UtcNow);
+                HistoryChanged();
+            }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
         catch (TranslationException ex)
@@ -225,13 +314,22 @@ public partial class QuickTranslateWindow : Window
 
     private void OnPaletteKeyDown(object sender, KeyEventArgs e)
     {
+        var inHistory = HistoryTray.IsKeyboardFocusWithin || HistoryToggle.IsKeyboardFocused;
         switch (e.Key)
         {
             case Key.Escape:
                 e.Handled = true;
-                Close();
+                if (HistoryToggle.IsChecked == true)
+                {
+                    HistoryToggle.IsChecked = false;
+                    InputBox.Focus();
+                }
+                else Close();
                 break;
-            case Key.Tab when Keyboard.Modifiers == ModifierKeys.None:
+            case Key.Tab when Keyboard.Modifiers == ModifierKeys.None && HistoryToggle.IsKeyboardFocused && HistoryRows.HasItems && HistoryTray.IsVisible:
+                e.Handled = HistoryRows.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                break;
+            case Key.Tab when Keyboard.Modifiers == ModifierKeys.None && !inHistory:
                 e.Handled = true;
                 CycleTarget();
                 break;
@@ -243,7 +341,7 @@ public partial class QuickTranslateWindow : Window
                 e.Handled = true;
                 if (!e.IsRepeat) CopyAndPaste();
                 break;
-            case Key.Enter when Keyboard.Modifiers == ModifierKeys.None:
+            case Key.Enter when Keyboard.Modifiers == ModifierKeys.None && !inHistory:
                 e.Handled = true;
                 if (!e.IsRepeat) _ = TranslateAsync();
                 break;

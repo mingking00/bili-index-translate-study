@@ -123,16 +123,51 @@
     </WrapPanel>
     <Border x:Name="MemoryHealthStrip" DockPanel.Dock="Top" Visibility="Collapsed" Padding="10,4" Margin="0,0,0,8"
             Background="{DynamicResource Ui.Panel}" BorderBrush="{DynamicResource Ui.Border}" BorderThickness="1" CornerRadius="6">
-      <DockPanel MinHeight="24">
-        <Button x:Name="ReviewDueButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource SecondaryButton}"
-                Padding="9,2" FontSize="12" Content="{loc:Tr Vocab_ReviewDue}" Click="OnReviewDue" />
-        <StackPanel Orientation="Horizontal">
-          <TextBlock x:Name="DueCountText" Style="{StaticResource HealthCount}" />
-          <TextBlock x:Name="LearningCountText" Style="{StaticResource HealthCount}" />
-          <TextBlock x:Name="StableCountText" Style="{StaticResource HealthCount}" />
-          <TextBlock x:Name="UnpracticedCountText" Style="{StaticResource HealthCount}" />
+      <StackPanel>
+        <DockPanel MinHeight="24">
+          <Button x:Name="ReviewDueButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource SecondaryButton}"
+                  Padding="9,2" FontSize="12" Content="{loc:Tr Vocab_ReviewDue}" Click="OnReviewDue" />
+          <WrapPanel VerticalAlignment="Center">
+            <TextBlock x:Name="DueCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="LearningCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="StableCountText" Style="{StaticResource HealthCount}" />
+            <TextBlock x:Name="UnpracticedCountText" Style="{StaticResource HealthCount}" />
+          </WrapPanel>
+        </DockPanel>
+        <StackPanel Margin="0,5,0,3" Visibility="{Binding Visibility, ElementName=VocabMainGrid}">
+          <ItemsControl x:Name="ForecastBars" Foreground="{DynamicResource Ui.TextSecondary}" FontSize="11.5"
+                        AutomationProperties.Name="{Binding Text, ElementName=ForecastSummary}" UseLayoutRounding="True">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Rows="1" Columns="7" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Stretch">
+                  <TextBlock Text="{Binding Count}" HorizontalAlignment="Center" Margin="0,0,0,2" />
+                  <Border Height="{Binding BarHeight}" CornerRadius="3" MaxWidth="48" Margin="6,0,6,2">
+                    <Border.Style>
+                      <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Ui.Border}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsPeak}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource Ui.Accent}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Count}" Value="">
+                            <Setter Property="Opacity" Value="0.5" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Border.Style>
+                  </Border>
+                  <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="ForecastSummary" Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"
+                     FontSize="12" Foreground="{DynamicResource Ui.TextSecondary}" />
         </StackPanel>
-      </DockPanel>
+      </StackPanel>
     </Border>
     <TextBlock x:Name="ReadOnlyNotice" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap"
                Foreground="{DynamicResource Ui.Error}" Text="{loc:Tr Vocab_ReadOnlyNotice}" />

@@ -5,7 +5,7 @@
         xmlns:translation="clr-namespace:BiliIndexTranslate.Core.Translation;assembly=BiliIndexTranslate.Core"
         Title="{loc:Tr Quick_Title}" AutomationProperties.Name="{loc:Tr Quick_Title}"
         Width="580" MinWidth="460" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        ResizeMode="NoResize" SizeToContent="Height" MaxHeight="540" Topmost="True" ShowInTaskbar="False"
+        ResizeMode="NoResize" SizeToContent="Height" MaxHeight="620" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen" PreviewKeyDown="OnPaletteKeyDown"
         FontFamily="{DynamicResource Ui.FontFamily}" FontSize="13" Foreground="{DynamicResource Popup.Text}"
         TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
@@ -47,6 +47,35 @@
       </Setter>
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
+    <Style x:Key="HistoryAction" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Popup.TextSecondary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="7,4" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}"
+                    BorderThickness="1" BorderBrush="Transparent">
+              <ContentPresenter x:Name="RowContent" VerticalAlignment="Center" HorizontalAlignment="Stretch" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Popup.Hover}" />
+                <Setter TargetName="RowContent" Property="TextElement.Foreground" Value="{DynamicResource Popup.HoverText}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Popup.Accent}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Popup.AccentSoft}" />
+                <Setter TargetName="RowContent" Property="TextElement.Foreground" Value="{DynamicResource Popup.Text}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <Border x:Name="Root" Margin="14" CornerRadius="12" Background="{DynamicResource Popup.Surface}"
@@ -72,9 +101,12 @@
               <TextBlock x:Name="TargetText" FontWeight="SemiBold" />
             </StackPanel>
           </Button>
+          <ToggleButton x:Name="HistoryToggle" DockPanel.Dock="Right" Style="{StaticResource QuickPill}"
+                        VerticalAlignment="Center" Margin="6,0,8,0" BorderBrush="{DynamicResource Popup.Border}"
+                        Checked="OnHistoryOpened" ToolTip="{loc:Tr Quick_HistoryTitle}" />
           <TextBlock Text="&#xE8C1;" FontFamily="{DynamicResource Icon.FontFamily}" FontSize="18" Margin="0,0,9,0"
                      VerticalAlignment="Center" Foreground="{DynamicResource Popup.Accent}" />
-          <TextBlock Text="{loc:Tr Quick_Title}" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Tr Quick_Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
         </DockPanel>
 
         <Grid DockPanel.Dock="Top">
@@ -105,6 +137,58 @@
                          Tag="{x:Static translation:QuickTranslateTone.Concise}" Click="OnToneClick" />
           </StackPanel>
         </DockPanel>
+
+        <Border x:Name="HistoryTray" DockPanel.Dock="Bottom" MaxHeight="152" Margin="0,10,0,0" Padding="0,4,0,0"
+                BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Popup.Divider}">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, ElementName=HistoryToggle}" Value="True">
+                  <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+              <Button x:Name="ClearHistoryButton" DockPanel.Dock="Right" Style="{StaticResource HistoryAction}"
+                      Content="{loc:Tr Quick_HistoryClear}" Click="OnClearHistory" />
+              <TextBlock Text="{loc:Tr Quick_HistoryTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"
+                         Foreground="{DynamicResource Popup.TextSecondary}" />
+            </DockPanel>
+            <Grid>
+              <TextBlock x:Name="HistoryEmpty" Text="{loc:Tr Quick_HistoryEmpty}" FontSize="12" Margin="0,7,0,5"
+                         Foreground="{DynamicResource Popup.TextSecondary}" />
+              <ScrollViewer x:Name="HistoryScroll" Style="{DynamicResource ThinScrollViewer}"
+                            VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="HistoryRows" KeyboardNavigation.DirectionalNavigation="Contained">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Style="{StaticResource HistoryAction}" Foreground="{DynamicResource Popup.Text}"
+                              Click="OnRestoreHistory" Tag="{Binding Item}" AutomationProperties.Name="{Binding Preview}">
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="→" Margin="9,0" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding Result}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <Border Grid.Column="3" Margin="10,0,0,0" Padding="6,1" Background="{DynamicResource Popup.SurfaceAlt}" CornerRadius="4">
+                            <TextBlock Text="{Binding Badge}" FontSize="11.5" Foreground="{DynamicResource Popup.TextSecondary}" />
+                          </Border>
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </DockPanel>
+        </Border>
 
         <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
           <DockPanel>

@@ -166,6 +166,25 @@ public partial class VocabularyWindow : Window
         StableCountText.Text = Loc.T("Vocab_StableCount", health.StableCount);
         UnpracticedCountText.Text = Loc.T("Vocab_UnpracticedCount", health.UnpracticedCount);
         ReviewDueButton.Visibility = health.DueCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateForecast(ReviewForecast.Build(entries, now));
+    }
+
+    internal void UpdateForecast(ReviewForecastSummary forecast)
+    {
+        static string Label(int offset) => offset == 0
+            ? Loc.T("Vocab_ForecastToday") : Loc.T("Vocab_ForecastOffset", offset);
+
+        ForecastSummary.Text = forecast.TotalDueInWindow == 0
+            ? Loc.T("Vocab_ForecastClear")
+            : Loc.T("Vocab_ForecastSummary", forecast.TotalDueInWindow, Label(forecast.PeakDayOffset),
+                forecast.TodayRetention.ToString("0%", CultureInfo.CurrentCulture));
+        ForecastBars.ItemsSource = forecast.Days.Select(day => new
+        {
+            Label = Label(day.DayOffset),
+            Count = day.DueCount == 0 ? string.Empty : day.DueCount.ToString(CultureInfo.CurrentCulture),
+            BarHeight = 4 + Math.Round(24.0 * day.DueCount / Math.Max(1, forecast.PeakDueCount)),
+            IsPeak = forecast.PeakDueCount > 0 && day.DayOffset == forecast.PeakDayOffset,
+        }).ToArray();
     }
 
     private void UpdateButtons()
