@@ -400,6 +400,73 @@ public sealed class LookupHistoryTests : IDisposable
     }
 
     [Fact]
+    public void DeserializeRecoversFromAnUnpairedSurrogateInsteadOfThrowing()
+    {
+        // GetString rejects a lone \uD800 even though the JSON document itself parses.
+        const string json = "{\"items\":[{\"sourceText\":\"\\uD800\",\"translation\":\"bad\"}]}";
+
+        var history = LookupHistory.DeserializeJson(json);
+
+        Assert.NotNull(history);
+        Assert.Empty(history.Items);
+        Assert.Equal(LookupHistory.DefaultMaxItems, history.MaxItems);
+    }
+
+    [Fact]
+    public void ItemsIsAReadOnlyViewNotTheInternalMutableList()
+    {
+        var history = new LookupHistory();
+        history.Add("hello", "你好", "zh-Hans", "app", isVision: false, At(1));
+
+        Assert.False(history.Items is List<LookupHistoryEntry>);
+        var list = Assert.IsAssignableFrom<IList<LookupHistoryEntry>>(history.Items);
+        Assert.True(list.IsReadOnly);
+        Assert.Throws<NotSupportedException>(() => list.Clear());
+        Assert.Single(history.Items);
+    }
+
+    [Fact]
+    public void LoadFromFileWithTransientLockReturnsReadOnlyHistoryThatNeverOverwritesTheFile()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var path = Path.Combine(_tempDirectory, "locked.json");
+        var original = new LookupHistory();
+        original.Add("keep", "保留", "zh-Hans", "bilibili", isVision: false, At(1));
+        original.SaveToFile(path);
+        var originalContents = File.ReadAllText(path);
+
+        LookupHistory loaded;
+        using (var lockStream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            loaded = LookupHistory.LoadFromFile(path);
+            Assert.Empty(loaded.Items);
+            Assert.True(loaded.IsReadOnly);
+        }
+
+        // A transient lock must disable saving for the whole lifetime of the load result.
+        Assert.True(loaded.Add("new", "新", "zh-Hans", "app", isVision: false, At(2)));
+        loaded.SaveToFile(path);
+        Assert.Equal(originalContents, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void LoadFromFileMissingFileIsWritableAndSavesNormally()
+    {
+        var path = Path.Combine(_tempDirectory, "missing", "lookup-history.json");
+
+        var loaded = LookupHistory.LoadFromFile(path);
+
+        Assert.Empty(loaded.Items);
+        Assert.False(loaded.IsReadOnly);
+
+        Assert.True(loaded.Add("hello", "你好", "zh-Hans", "bilibili", isVision: false, At(1)));
+        loaded.SaveToFile(path);
+        Assert.True(File.Exists(path));
+        var reloaded = LookupHistory.LoadFromFile(path);
+        Assert.Equal(["hello"], reloaded.Items.Select(i => i.SourceText));
+    }
+
+    [Fact]
     public void SaveAndLoadRoundTripThroughFile()
     {
         var path = Path.Combine(_tempDirectory, "nested", "lookup-history.json");

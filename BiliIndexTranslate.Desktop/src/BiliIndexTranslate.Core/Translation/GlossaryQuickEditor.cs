@@ -6,7 +6,7 @@ namespace BiliIndexTranslate.Core.Translation;
 /// <summary>What <see cref="GlossaryQuickEditor.UpsertRule"/> did to the glossary text.</summary>
 public enum GlossaryUpsertOutcome
 {
-    /// <summary>The source was empty after normalization; the glossary was returned unchanged.</summary>
+    /// <summary>The source was empty or invalid in the glossary grammar; the glossary was returned unchanged.</summary>
     Invalid,
 
     /// <summary>No rule for the source existed; a new rule was appended.</summary>
@@ -40,7 +40,7 @@ public static partial class GlossaryQuickEditor
     private static partial Regex ArrowSeparatorRegex();
 
     /// <summary>
-    /// True if source is non-blank, single-line (no CR/LF), &lt;= <see cref="MaxQuickLockLength"/> chars after trim,
+    /// True if source is a valid glossary term, single-line (no CR/LF), &lt;= <see cref="MaxQuickLockLength"/> chars after trim,
     /// contains at least one letter or digit, and translation is non-blank after trim.
     /// </summary>
     public static bool CanQuickLock(string? source, string? translation)
@@ -48,9 +48,9 @@ public static partial class GlossaryQuickEditor
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation)) return false;
         if (source.IndexOfAny(['\r', '\n']) >= 0) return false;
         var trimmed = source.Trim();
-        if (trimmed.Length > MaxQuickLockLength) return false;
-        foreach (var c in trimmed)
-            if (char.IsLetterOrDigit(c)) return true;
+        if (trimmed.Length > MaxQuickLockLength || !IsValidSource(source)) return false;
+        foreach (var rune in trimmed.EnumerateRunes())
+            if (Rune.IsLetterOrDigit(rune)) return true;
         return false;
     }
 
@@ -62,16 +62,12 @@ public static partial class GlossaryQuickEditor
     /// </summary>
     public static GlossaryEntry? FindExactRule(string? rawGlossary, string? source)
     {
-        var wanted = NormalizeSingleLine(source);
+        var wanted = StripWildcards(NormalizeSingleLine(source));
         if (wanted.Length == 0 || string.IsNullOrEmpty(rawGlossary)) return null;
 
         foreach (var rawLine in rawGlossary.Split('\n'))
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal))
-                continue;
-
-            if (!TryParseRule(line, out var src, out var tgt)) continue;
+            if (!TryParseRule(rawLine, out _, out var src, out var tgt)) continue;
             if (string.Equals(src, wanted, StringComparison.OrdinalIgnoreCase))
                 return new GlossaryEntry(src, tgt);
         }
@@ -81,10 +77,10 @@ public static partial class GlossaryQuickEditor
     /// <summary>
     /// Adds or updates a single-line rule <paramref name="source"/> -&gt; <paramref name="target"/> (both trimmed,
     /// newlines collapsed to one space).
-    /// - Blank source: returns <see cref="GlossaryUpsertOutcome.Invalid"/> and the original glossary.
+    /// - Blank or invalid source: returns <see cref="GlossaryUpsertOutcome.Invalid"/> and the original glossary.
     /// - Blank target: the rule locks the source onto itself (<c>source =&gt; source</c>), like a bare lock line.
     /// - Comments, blank lines and unrelated rules are preserved in order (and byte for byte).
-    /// - A matching rule (OrdinalIgnoreCase) is replaced in place with <c>source =&gt; target</c>; later duplicates
+    /// - A matching rule (OrdinalIgnoreCase) keeps its wildcard markers on update; later duplicates
     ///   for the same source are dropped. If the target already matches (Ordinal), the glossary is returned as is
     ///   with <see cref="GlossaryUpsertOutcome.Unchanged"/>.
     /// - When no rule matches, <c>source =&gt; target</c> is appended; the result uses <c>\n</c> line endings.
@@ -94,23 +90,31 @@ public static partial class GlossaryQuickEditor
         var original = rawGlossary ?? string.Empty;
         var normalizedSource = NormalizeSingleLine(source);
         var normalizedTarget = NormalizeSingleLine(target);
-        if (normalizedSource.Length == 0)
+        if (!IsValidSource(source))
             return new GlossaryUpsertResult(original, GlossaryUpsertOutcome.Invalid, string.Empty, normalizedTarget);
 
-        if (normalizedTarget.Length == 0) normalizedTarget = normalizedSource;
+        var wanted = StripWildcards(normalizedSource);
+        if (normalizedTarget.Length == 0) normalizedTarget = wanted;
         var lineText = $"{normalizedSource} => {normalizedTarget}";
-        if (original.Length == 0)
-            return new GlossaryUpsertResult(lineText, GlossaryUpsertOutcome.Added, normalizedSource, normalizedTarget);
-
-        var split = SplitLines(original);
+        var lines = original.Split('\n');
         var firstIndex = -1;
-        var duplicates = new List<int>();
-        for (var i = 0; i < split.Count; i++)
+        var duplicates = new HashSet<int>();
+        for (var i = 0; i < lines.Length; i++)
         {
-            if (split[i].Kind != LineKind.Text || !TryParseRule(split[i].Line, out var src, out _)) continue;
-            if (!string.Equals(src, normalizedSource, StringComparison.OrdinalIgnoreCase)) continue;
-            if (firstIndex < 0) firstIndex = i;
-            else duplicates.Add(i);
+            if (!TryParseRule(lines[i], out var rawSource, out var src, out var existingTarget)
+                || !string.Equals(src, wanted, StringComparison.OrdinalIgnoreCase)) continue;
+            if (firstIndex >= 0)
+            {
+                duplicates.Add(i);
+                continue;
+            }
+
+            if (string.Equals(existingTarget, normalizedTarget, StringComparison.Ordinal))
+                return new GlossaryUpsertResult(original, GlossaryUpsertOutcome.Unchanged, normalizedSource, normalizedTarget);
+
+            firstIndex = i;
+            if (rawSource.StartsWith('*') || rawSource.EndsWith('*'))
+                lineText = $"{rawSource} => {normalizedTarget}";
         }
 
         if (firstIndex < 0)
@@ -119,25 +123,8 @@ public static partial class GlossaryQuickEditor
             return new GlossaryUpsertResult(appended, GlossaryUpsertOutcome.Added, normalizedSource, normalizedTarget);
         }
 
-        // The target check uses the existing rule's target exactly as GlossaryEngine parses it.
-        _ = TryParseRule(split[firstIndex].Line, out _, out var existingTarget);
-        if (string.Equals(existingTarget, normalizedTarget, StringComparison.Ordinal))
-            return new GlossaryUpsertResult(original, GlossaryUpsertOutcome.Unchanged, normalizedSource, normalizedTarget);
-
-        // Rebuild with '\n' between the kept parts only: a dropped line must not leave an extra separator behind.
-        var result = new StringBuilder(original.Length + lineText.Length);
-        var wroteAny = false;
-        for (var i = 0; i < split.Count; i++)
-        {
-            string piece;
-            if (i == firstIndex) piece = lineText;
-            else if (duplicates.Contains(i)) continue;
-            else piece = split[i].Line;
-            if (wroteAny) result.Append('\n');
-            result.Append(piece);
-            wroteAny = true;
-        }
-        return new GlossaryUpsertResult(result.ToString(), GlossaryUpsertOutcome.Updated, normalizedSource, normalizedTarget);
+        var updated = Rebuild(lines, duplicates, firstIndex, lineText);
+        return new GlossaryUpsertResult(updated, GlossaryUpsertOutcome.Updated, normalizedSource, normalizedTarget);
     }
 
     /// <summary>
@@ -147,88 +134,66 @@ public static partial class GlossaryQuickEditor
     public static (string UpdatedGlossary, bool Removed) RemoveRule(string? rawGlossary, string? source)
     {
         var original = rawGlossary ?? string.Empty;
-        var wanted = NormalizeSingleLine(source);
+        var wanted = StripWildcards(NormalizeSingleLine(source));
         if (wanted.Length == 0 || original.Length == 0) return (original, false);
 
-        var split = SplitLines(original);
-        var kept = new List<string>(split.Count);
-        var removed = false;
-        foreach (var part in split)
+        var lines = original.Split('\n');
+        var removed = new HashSet<int>();
+        for (var i = 0; i < lines.Length; i++)
         {
-            if (part.Kind == LineKind.Text && TryParseRule(part.Line, out var src, out _)
+            if (TryParseRule(lines[i], out _, out var src, out _)
                 && string.Equals(src, wanted, StringComparison.OrdinalIgnoreCase))
-            {
-                removed = true;
-                continue;
-            }
-            kept.Add(part.Line);
+                removed.Add(i);
         }
-        if (!removed) return (original, false);
-
-        // Keep the exact separators: join the kept parts with '\n', dropping a trailing empty part only when the
-        // original ended with '\n' and nothing after it was kept.
-        var result = new StringBuilder(original.Length);
-        var wroteAny = false;
-        for (var i = 0; i < kept.Count; i++)
-        {
-            if (wroteAny) result.Append('\n');
-            result.Append(kept[i]);
-            wroteAny = true;
-        }
-        return (result.ToString(), true);
+        return removed.Count == 0 ? (original, false) : (Rebuild(lines, removed), true);
     }
 
-    private enum LineKind
+    // Emit each kept line's original separator only when another kept line follows.
+    private static string Rebuild(string[] lines, HashSet<int> removed, int replaceIndex = -1, string? replacement = null)
     {
-        Text,
-        Comment,
-        Empty,
+        var result = new StringBuilder();
+        var separator = string.Empty;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (removed.Contains(i)) continue;
+            var line = lines[i];
+            var crlf = i < lines.Length - 1 && line.EndsWith('\r');
+            result.Append(separator);
+            if (i == replaceIndex) result.Append(replacement);
+            else result.Append(line, 0, crlf ? line.Length - 1 : line.Length);
+            separator = crlf ? "\r\n" : "\n";
+        }
+        return result.ToString();
     }
 
-    private readonly record struct LinePart(string Line, LineKind Kind);
+    private static bool IsComment(string line) =>
+        line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal);
 
-    // Splits on '\n' alone (the line ending GlossaryEngine splits on) and keeps every '\r' in the text, so untouched
-    // lines are written back unchanged. The join in UpsertRule/RemoveRule rebuilds the exact '\n' separators.
-    private static List<LinePart> SplitLines(string text)
+    private static bool IsValidSource(string? source)
     {
-        var parts = new List<LinePart>();
-        var start = 0;
-        for (var i = 0; i <= text.Length; i++)
-        {
-            if (i != text.Length && text[i] != '\n') continue;
-            var line = text[start..i];
-            parts.Add(new LinePart(line, KindOf(line)));
-            start = i + 1;
-        }
-        return parts;
+        // Check tabs before trimming. '=' also covers the '=>' separator.
+        if (source is null || source.IndexOfAny(['=', '→', '\t']) >= 0
+            || source.Contains("->", StringComparison.Ordinal)) return false;
+        var trimmed = source.Trim();
+        return !IsComment(trimmed) && StripWildcards(trimmed).Length > 0;
     }
 
-    private static LineKind KindOf(string line)
-    {
-        var trimmed = line.Trim();
-        if (trimmed.Length == 0) return LineKind.Empty;
-        if (trimmed.StartsWith('#') || trimmed.StartsWith("//", StringComparison.Ordinal)) return LineKind.Comment;
-        return LineKind.Text;
-    }
+    private static string StripWildcards(string source) => source.Trim('*').Trim();
 
-    // Mirrors GlossaryEngine.Load: an arrow pair (the first separator splits) or a bare no-translate lock line;
-    // "*" on either end only changes matching, so it is trimmed from the source here too.
-    private static bool TryParseRule(string line, out string source, out string target)
+    // GlossaryEngine trims the whole line (including CR) before parsing pairs or bare locks.
+    private static bool TryParseRule(string line, out string rawSource, out string source, out string target)
     {
-        var m = ArrowSeparatorRegex().Match(line);
-        if (m.Success)
+        line = line.Trim();
+        if (line.Length == 0 || IsComment(line))
         {
-            source = m.Groups[1].Value.Trim();
-            target = m.Groups[2].Value.Trim();
-        }
-        else
-        {
-            source = line;
-            target = line;
+            rawSource = source = target = string.Empty;
+            return false;
         }
 
-        source = source.TrimStart('*').TrimEnd('*').Trim();
-        if (!m.Success) target = source;
+        var match = ArrowSeparatorRegex().Match(line);
+        rawSource = match.Success ? match.Groups[1].Value.Trim() : line;
+        source = StripWildcards(rawSource);
+        target = match.Success ? match.Groups[2].Value.Trim() : source;
         return source.Length > 0 && target.Length > 0;
     }
 

@@ -47,11 +47,15 @@ public sealed class LookupHistory
     public LookupHistory(int maxItems = DefaultMaxItems)
     {
         MaxItems = maxItems <= 0 ? DefaultMaxItems : maxItems;
+        Items = _items.AsReadOnly();
     }
 
     public int MaxItems { get; }
 
-    public IReadOnlyList<LookupHistoryEntry> Items => _items;
+    public IReadOnlyList<LookupHistoryEntry> Items { get; }
+
+    /// <summary>Saving is disabled when the existing history could not be read. In-memory edits are still allowed.</summary>
+    public bool IsReadOnly { get; private set; }
 
     /// <summary>Raised after the contents actually change.</summary>
     public event Action? Changed;
@@ -186,33 +190,31 @@ public sealed class LookupHistory
                 if (history._items.Count >= history.MaxItems) break;
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            return new LookupHistory(maxItems);
-        }
-        catch (ArgumentException)
-        {
-            // e.g. a string value that cannot be converted by the serializer.
+            // GetString can reject an unpaired surrogate even after the document parsed successfully.
             return new LookupHistory(maxItems);
         }
 
         return history;
     }
 
-    /// <summary>Loads from disk; missing, unreadable, or corrupt files produce an empty history.</summary>
+    /// <summary>Missing or corrupt files yield an empty history. Read failures also disable saving.</summary>
     public static LookupHistory LoadFromFile(string filePath, int maxItems = DefaultMaxItems)
     {
         ValidatePath(filePath);
         string raw;
         try
         {
-            if (!File.Exists(filePath)) return new LookupHistory(maxItems);
+            // File.Exists can mask access errors as a missing file.
             raw = File.ReadAllText(filePath);
         }
         catch (FileNotFoundException) { return new LookupHistory(maxItems); }
         catch (DirectoryNotFoundException) { return new LookupHistory(maxItems); }
-        catch (IOException) { return new LookupHistory(maxItems); }
-        catch (UnauthorizedAccessException) { return new LookupHistory(maxItems); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new LookupHistory(maxItems) { IsReadOnly = true };
+        }
 
         return DeserializeJson(raw, maxItems);
     }
@@ -223,6 +225,7 @@ public sealed class LookupHistory
     /// </summary>
     public void SaveToFile(string filePath)
     {
+        if (IsReadOnly) return;
         ValidatePath(filePath);
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);

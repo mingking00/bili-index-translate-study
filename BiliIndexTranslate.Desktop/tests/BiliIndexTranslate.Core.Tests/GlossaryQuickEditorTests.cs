@@ -204,6 +204,116 @@ public class GlossaryQuickEditorTests
     }
 
     [Fact]
+    public void UpsertRule_PreservesWildcardMarkersWhenUpdatingAnExistingWildcardRule()
+    {
+        var both = GlossaryQuickEditor.UpsertRule("alpha => 阿尔法\n*foo* => old\nbeta => 贝塔\n", "foo", "new");
+        Assert.Equal(GlossaryUpsertOutcome.Updated, both.Outcome);
+        Assert.Equal("alpha => 阿尔法\n*foo* => new\nbeta => 贝塔\n", both.UpdatedGlossary);
+
+        var left = GlossaryQuickEditor.UpsertRule("*foo => old\n", "foo", "new");
+        Assert.Equal(GlossaryUpsertOutcome.Updated, left.Outcome);
+        Assert.Equal("*foo => new\n", left.UpdatedGlossary);
+
+        var right = GlossaryQuickEditor.UpsertRule("foo* => old\n", "foo", "new");
+        Assert.Equal(GlossaryUpsertOutcome.Updated, right.Outcome);
+        Assert.Equal("foo* => new\n", right.UpdatedGlossary);
+    }
+
+    [Fact]
+    public void UpsertRule_TurnsBareWildcardLockIntoAnExplicitRuleKeepingItsMarkers()
+    {
+        var result = GlossaryQuickEditor.UpsertRule("# locks\n*foo*\nalpha => 阿尔法\n", "foo", "new");
+
+        Assert.Equal(GlossaryUpsertOutcome.Updated, result.Outcome);
+        Assert.Equal("# locks\n*foo* => new\nalpha => 阿尔法\n", result.UpdatedGlossary);
+        Assert.Equal(new GlossaryEntry("foo", "new"), GlossaryQuickEditor.FindExactRule(result.UpdatedGlossary, "FOO"));
+    }
+
+    [Theory]
+    [InlineData("*")]
+    [InlineData("**")]
+    [InlineData("***")]
+    [InlineData("  ***  ")]
+    public void CanQuickLock_RejectsSourceThatIsOnlyWildcardMarkers(string source)
+        => Assert.False(GlossaryQuickEditor.CanQuickLock(source, "x"));
+
+    [Theory]
+    // Any of the separator characters in a source would re-split the line when the glossary is parsed.
+    [InlineData("a=b")]
+    [InlineData("a=>b")]
+    [InlineData("a->b")]
+    [InlineData("a\tb")]
+    // A source that starts like a comment would be ignored (or commented out) by GlossaryEngine.
+    [InlineData("#comment")]
+    [InlineData("//comment")]
+    [InlineData("  #comment  ")]
+    [InlineData("  //comment  ")]
+    public void CanQuickLock_RejectsUnrepresentableSources(string source)
+        => Assert.False(GlossaryQuickEditor.CanQuickLock(source, "x"));
+
+    [Theory]
+    [InlineData("a=b")]
+    [InlineData("a=>b")]
+    [InlineData("a->b")]
+    [InlineData("a→b")]
+    [InlineData("a\tb")]
+    [InlineData("#comment")]
+    [InlineData("//comment")]
+    [InlineData("***")]
+    public void UpsertRule_RejectsUnrepresentableSourcesAndLeavesGlossaryUntouched(string source)
+    {
+        var glossary = "# header\nalpha => 阿尔法\n*keep* => 保留\n";
+
+        var result = GlossaryQuickEditor.UpsertRule(glossary, source, "new");
+
+        Assert.Equal(GlossaryUpsertOutcome.Invalid, result.Outcome);
+        Assert.Equal(glossary, result.UpdatedGlossary);
+        Assert.Equal(string.Empty, result.NormalizedSource);
+        Assert.Equal("new", result.NormalizedTarget);
+    }
+
+    [Fact]
+    public void UpsertRule_UpdatesAndRemovesCrlfBareWildcardLinesWithoutLeavingAStrayAsterisk()
+    {
+        var glossary = "*foo*\r\nbar => baz\r\n";
+
+        var updated = GlossaryQuickEditor.UpsertRule(glossary, "foo", "new");
+        Assert.Equal(GlossaryUpsertOutcome.Updated, updated.Outcome);
+        Assert.Equal("*foo* => new\r\nbar => baz\r\n", updated.UpdatedGlossary);
+
+        var (removedGlossary, removed) = GlossaryQuickEditor.RemoveRule(glossary, "foo");
+        Assert.True(removed);
+        Assert.Equal("bar => baz\r\n", removedGlossary);
+        Assert.DoesNotContain("*", removedGlossary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UpsertRule_PreservesCrlfOnUntouchedLinesWhenAppending()
+    {
+        var glossary = "*foo*\r\nbar => baz\r\n";
+        var result = GlossaryQuickEditor.UpsertRule(glossary, "new term", "新词");
+
+        Assert.Equal(GlossaryUpsertOutcome.Added, result.Outcome);
+        Assert.Equal("*foo*\r\nbar => baz\r\nnew term => 新词", result.UpdatedGlossary);
+        Assert.Contains("bar => baz\r\n", result.UpdatedGlossary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CanQuickLockAndUpsertRule_AcceptASupplementaryPlaneCjkCharacter()
+    {
+        // U+20000 is a surrogate pair in UTF-16: Rune.IsLetterOrDigit must see the scalar value, not a lone surrogate.
+        const string ideograph = "\U00020000";
+
+        Assert.True(GlossaryQuickEditor.CanQuickLock(ideograph, "x"));
+
+        var result = GlossaryQuickEditor.UpsertRule("alpha => 阿尔法\n", ideograph, "x");
+        Assert.Equal(GlossaryUpsertOutcome.Added, result.Outcome);
+        Assert.Equal("alpha => 阿尔法\n" + ideograph + " => x", result.UpdatedGlossary);
+        Assert.Equal(ideograph, result.NormalizedSource);
+        Assert.Equal(new GlossaryEntry(ideograph, "x"), GlossaryQuickEditor.FindExactRule(result.UpdatedGlossary, ideograph));
+    }
+
+    [Fact]
     public void UpsertedRule_IsImmediatelyActiveInGlossaryEngineMatching()
     {
         var result = GlossaryQuickEditor.UpsertRule("# comment\nconfig => 配置\n", "Enter key", "回车键");

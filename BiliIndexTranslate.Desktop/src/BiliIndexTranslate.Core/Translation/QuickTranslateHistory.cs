@@ -39,11 +39,15 @@ public sealed class QuickTranslateHistory
     public QuickTranslateHistory(int maxItems = DefaultMaxItems)
     {
         MaxItems = maxItems <= 0 ? DefaultMaxItems : maxItems;
+        Items = _items.AsReadOnly();
     }
 
     public int MaxItems { get; }
 
-    public IReadOnlyList<QuickTranslateHistoryItem> Items => _items;
+    public IReadOnlyList<QuickTranslateHistoryItem> Items { get; }
+
+    /// <summary>Saving is disabled when the existing history could not be read. In-memory edits are still allowed.</summary>
+    public bool IsReadOnly { get; private set; }
 
     /// <summary>
     /// Adds a trimmed entry at index 0 (most recent first). Blank source or blank translation is ignored.
@@ -148,33 +152,31 @@ public sealed class QuickTranslateHistory
                 if (history._items.Count >= history.MaxItems) break;
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            return new QuickTranslateHistory(maxItems);
-        }
-        catch (ArgumentException)
-        {
-            // e.g. a string value that cannot be converted by the serializer.
+            // GetString can reject an unpaired surrogate even after the document parsed successfully.
             return new QuickTranslateHistory(maxItems);
         }
 
         return history;
     }
 
-    /// <summary>Loads from disk; missing, unreadable, or corrupt files produce an empty history.</summary>
+    /// <summary>Missing or corrupt files yield an empty history. Read failures also disable saving.</summary>
     public static QuickTranslateHistory LoadFromFile(string filePath, int maxItems = DefaultMaxItems)
     {
         ValidatePath(filePath);
         string raw;
         try
         {
-            if (!File.Exists(filePath)) return new QuickTranslateHistory(maxItems);
+            // File.Exists can mask access errors as a missing file.
             raw = File.ReadAllText(filePath);
         }
         catch (FileNotFoundException) { return new QuickTranslateHistory(maxItems); }
         catch (DirectoryNotFoundException) { return new QuickTranslateHistory(maxItems); }
-        catch (IOException) { return new QuickTranslateHistory(maxItems); }
-        catch (UnauthorizedAccessException) { return new QuickTranslateHistory(maxItems); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new QuickTranslateHistory(maxItems) { IsReadOnly = true };
+        }
 
         return DeserializeJson(raw, maxItems);
     }
@@ -185,6 +187,7 @@ public sealed class QuickTranslateHistory
     /// </summary>
     public void SaveToFile(string filePath)
     {
+        if (IsReadOnly) return;
         ValidatePath(filePath);
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
