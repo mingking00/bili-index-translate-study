@@ -163,8 +163,14 @@ internal sealed class PopupPresenter : IDisposable
             sw.EnsureHandle();
             sw.ApplyTextScale(_textScale);
             sw.CloseRequested += HideStudy;
-            sw.RetryRequested += () => ReloadStudy(preserveDrag: true);
-            sw.SpeedToggleRequested += () => ReloadStudy(preserveDrag: true);
+            void Reload() => ReloadStudy(preserveDrag: true);
+            sw.RetryRequested += Reload;
+            sw.SpeedToggleRequested += Reload;
+            sw.Closed += (_, _) =>
+            {
+                sw.RetryRequested -= Reload;
+                sw.SpeedToggleRequested -= Reload;
+            };
             sw.SizeChanged += (_, _) => { if (_studyVisible && !_studyPlacing && !sw.HasBeenDragged) PlaceStudy(animate: false); };
             sw.Moved += PublishRects;
             _studyWindow = sw;
@@ -184,7 +190,9 @@ internal sealed class PopupPresenter : IDisposable
         w.SetShowOriginal(_showOriginal);
         w.PinRequested += () => PinRequested?.Invoke();
         w.CloseRequested += () => { if (ReferenceEquals(w, _window)) CloseRequested?.Invoke(); else ClosePinned(w); };
-        w.RetryRequested += () => { if (ReferenceEquals(w, _window)) RetryRequested?.Invoke(); };
+        void Retry() { if (ReferenceEquals(w, _window)) RetryRequested?.Invoke(); }
+        w.RetryRequested += Retry;
+        w.Closed += (_, _) => w.RetryRequested -= Retry;
         w.RereadRequested += () => { if (ReferenceEquals(w, _window) && _visible) RereadRequested?.Invoke(w); };
         w.SettingsRequested += () => SettingsRequested?.Invoke();
         w.StudyRequested += () => ToggleStudy(w);
@@ -329,9 +337,15 @@ internal sealed class PopupPresenter : IDisposable
         w.Show();
         w.UpdateLayout();
         _spatial.Add(w);
-        w.Closed += (_, _) => _spatial.Remove(w);
         // Wait until SizeToContent has resized the HWND before reading its physical dimensions.
-        w.SizeChanged += (_, _) => _dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => PlaceSpatial(w, anchor));
+        void OnSizeChanged(object sender, SizeChangedEventArgs e) =>
+            _dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => PlaceSpatial(w, anchor));
+        w.SizeChanged += OnSizeChanged;
+        w.Closed += (_, _) =>
+        {
+            w.SizeChanged -= OnSizeChanged;
+            _spatial.Remove(w);
+        };
         PlaceSpatial(w, anchor);
         w.FadeIn();
         return w;
@@ -339,7 +353,7 @@ internal sealed class PopupPresenter : IDisposable
 
     private void PlaceSpatial(PopupWindow card, PxRect anchor)
     {
-        if (card.CardPhysicalRect() is not { } current) return;
+        if (!_spatial.Contains(card) || card.CardPhysicalRect() is not { } current) return;
         if (!card.HasBeenDragged)
         {
             var occupied = AllSurfaces().Where(other => !ReferenceEquals(other, card))
@@ -457,6 +471,7 @@ internal sealed class PopupPresenter : IDisposable
         string? modelOverride,
         CancellationTokenSource cts)
     {
+        var token = cts.Token;
         StudyDeckResult? ok = null;
         TranslationError? error = null;
 
@@ -479,9 +494,9 @@ internal sealed class PopupPresenter : IDisposable
                 modelOverride,
                 partial =>
                 {
-                    if (!cts.IsCancellationRequested) live.Offer(partial);
+                    if (!token.IsCancellationRequested) live.Offer(partial);
                 },
-                cts.Token).ConfigureAwait(false);
+                token);
         }
         catch (TranslationException ex)
         {
@@ -495,8 +510,14 @@ internal sealed class PopupPresenter : IDisposable
         {
             error = new TranslationError(TranslationErrorKind.Network, Loc.T("App_UnexpectedError", ex.GetType().Name), RequestRoute.Direct);
         }
+        finally
+        {
+            // Resume on the UI thread so disposal is serialized with CancelStudyRequest.
+            if (ReferenceEquals(_studyCts, cts)) _studyCts = null;
+            cts.Dispose();
+        }
 
-        if (cts.IsCancellationRequested) return;
+        if (token.IsCancellationRequested) return;
 
         _ = _dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
         {
@@ -541,10 +562,9 @@ internal sealed class PopupPresenter : IDisposable
 
     private void CancelStudyRequest()
     {
-        if (_studyCts is null) return;
-        try { _studyCts.Cancel(); } catch (Exception) { }
-        _studyCts.Dispose();
+        var cts = _studyCts;
         _studyCts = null;
+        try { cts?.Cancel(); } catch (Exception) { }
     }
 
     private void PlaceStudy(bool animate)

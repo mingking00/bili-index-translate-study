@@ -51,6 +51,8 @@ public partial class VocabularyWindow : Window
     private readonly DiagnosticsLog? _log;
     private readonly ObservableCollection<VocabularyRow> _rows = [];
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMinutes(1) };
+    private bool _attached;
+    private bool _closed;
     private DateTime _timelineDate;
     private bool _exporting;
     private bool _importing;
@@ -91,13 +93,20 @@ public partial class VocabularyWindow : Window
         Activated += (_, _) => RefreshDates();
         Loaded += (_, _) =>
         {
+            if (_closed || _attached) return;
+            _attached = true;
             _store.Changed += OnStoreChanged;
             _clock.Start();
         };
         Closed += (_, _) =>
         {
-            _clock.Stop();
-            _store.Changed -= OnStoreChanged;
+            _closed = true;
+            if (_attached)
+            {
+                _attached = false;
+                _clock.Stop();
+                _store.Changed -= OnStoreChanged;
+            }
             _speech.Stop();
         };
     }
@@ -112,8 +121,13 @@ public partial class VocabularyWindow : Window
 
     private void OnStoreChanged()
     {
-        if (Dispatcher.CheckAccess()) Refresh();
-        else Dispatcher.BeginInvoke(Refresh);
+        if (_closed) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnStoreChanged);
+            return;
+        }
+        if (IsLoaded) Refresh();
     }
 
     private void Refresh()

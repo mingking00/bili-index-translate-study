@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using BiliIndexTranslate.App.Input;
 using BiliIndexTranslate.App.Localization;
@@ -32,6 +34,7 @@ public partial class QuickTranslateWindow : Window
     private CancellationTokenSource? _verification;
     private QuickTranslateTone _tone;
     private bool _speaking;
+    private bool _closed;
 
     internal QuickTranslateWindow(string defaultTargetCode, ApiFormat format, SpeechPlayer speech, QuickTranslateAsync translate, Action onClipboardOnly)
     {
@@ -46,7 +49,12 @@ public partial class QuickTranslateWindow : Window
         RefreshHistory();
         PropertyChangedEventManager.AddHandler(Loc.Instance, OnLanguageChanged, nameof(Loc.Language));
         Loaded += (_, _) => InputBox.Focus();
-        Closed += (_, _) => CancelCurrent();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            PropertyChangedEventManager.RemoveHandler(Loc.Instance, OnLanguageChanged, nameof(Loc.Language));
+            CancelCurrent();
+        };
     }
 
     internal void AttachHistory(QuickTranslateHistory history, Func<bool> saveHistory)
@@ -56,7 +64,17 @@ public partial class QuickTranslateWindow : Window
         RefreshHistory();
     }
 
-    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e) => RefreshHistory();
+    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_closed) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnLanguageChanged(sender, e));
+            return;
+        }
+        if (!IsLoaded) return;
+        RefreshHistory();
+    }
 
     private void RefreshHistory()
     {
@@ -123,7 +141,8 @@ public partial class QuickTranslateWindow : Window
     internal void Open(PasteTarget previousForeground)
     {
         // Repeating the shortcut inside the palette should retain the original destination.
-        if (!IsActive) _previousForeground = previousForeground;
+        if (previousForeground.IsValid && previousForeground.Handle != new WindowInteropHelper(this).Handle)
+            _previousForeground = previousForeground;
         if (!IsVisible)
         {
             CardEntrance.Play(this, Root);
@@ -135,6 +154,7 @@ public partial class QuickTranslateWindow : Window
 
     internal void ApplySettings(string code, ApiFormat format)
     {
+        if (_closed || !IsLoaded) return;
         _defaultTargetCode = code;
         ConfigureToneBar(format);
         _ = TranslateAsync();
@@ -396,23 +416,31 @@ public partial class QuickTranslateWindow : Window
     private async void CopyAndPaste()
     {
         if (!PasteButton.IsEnabled) return;
-        var previous = ClipboardFallback.ReadText();
-        var translation = OutputText.Text;
-        if (!CopyTranslation()) return;
-        var sequence = NativeMethods.GetClipboardSequenceNumber();
-        Close();
-        if (!await ClipboardFallback.TryPasteAsync(_previousForeground, sequence))
+        try
         {
-            _onClipboardOnly();
-            return;
-        }
+            var previous = ClipboardFallback.ReadText();
+            var translation = OutputText.Text;
+            if (!CopyTranslation()) return;
+            var sequence = NativeMethods.GetClipboardSequenceNumber();
+            Close();
+            if (sequence == 0 || !await ClipboardFallback.TryPasteAsync(_previousForeground, sequence))
+            {
+                _onClipboardOnly();
+                return;
+            }
 
-        if (previous is null || previous == translation) return;
-        await Task.Delay(220);
-        // A newer copy wins, even if its text happens to be identical.
-        if (NativeMethods.GetClipboardSequenceNumber() == sequence && ClipboardFallback.ReadText() == translation &&
-            NativeMethods.GetClipboardSequenceNumber() == sequence)
+            if (previous is null || previous == translation) return;
+            await Task.Delay(220);
+            // Reading delayed clipboard data can itself change the sequence.
+            if (NativeMethods.GetClipboardSequenceNumber() != sequence || ClipboardFallback.ReadText() != translation ||
+                NativeMethods.GetClipboardSequenceNumber() != sequence) return;
             ClipboardFallback.TryRestoreText(previous);
+        }
+        catch (COMException)
+        {
+            // A busy clipboard must never trigger a delayed restore over a newer copy.
+            if (!_closed) ShowNotice(Loc.T("Popup_ClipboardBusy"));
+        }
     }
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)

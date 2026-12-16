@@ -33,6 +33,7 @@ internal sealed class VisionController : IDisposable
     private CancellationTokenSource? _visionCts;
     private CancellationTokenSource? _ocrCopyCts;
     private readonly CancellationTokenSource _spatialShutdown = new();
+    private bool _disposed;
     private bool _visionActive;
     private ScreenSnipCapture? _lastVisionCapture;
 
@@ -89,10 +90,18 @@ internal sealed class VisionController : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         CancelVisionRequest();
         CancelOcrCopy();
-        _spatialShutdown.Cancel();
-        _spatialShutdown.Dispose();
+        CancelAndDispose(_spatialShutdown);
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource source)
+    {
+        try { source.Cancel(); }
+        catch (ObjectDisposedException) { }
+        finally { source.Dispose(); }
     }
 
     // ---- Zero-OCR Vision Screen Snip --------------------------------------------------------------
@@ -129,6 +138,7 @@ internal sealed class VisionController : IDisposable
 
     private void StartTranslation(ScreenSnipCapture capture, int number, VisionCard? retry = null)
     {
+        if (_disposed) return;
         var anchor = new AnchorRect(capture.ScreenRect, capture.ScreenRect, 1, Math.Max(20, capture.ScreenRect.Height));
         var snapshot = new SelectionSnapshot(
             string.Empty,
@@ -154,9 +164,17 @@ internal sealed class VisionController : IDisposable
         else if (number > 0)
         {
             var pin = _popup.CreateSpatialPinnedCard(snapshot, thumbnail, $"#{number} · {loading}");
-            var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_spatialShutdown.Token);
+            if (_disposed || !pin.IsVisible) return;
+            CancellationTokenSource lifetime;
+            try { lifetime = CancellationTokenSource.CreateLinkedTokenSource(_spatialShutdown.Token); }
+            catch (ObjectDisposedException) { return; }
             card = new VisionCard(pin, number, lifetime.Token);
-            pin.Closed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
+            pin.Closed += OnPinClosed;
+            void OnPinClosed(object? sender, EventArgs e)
+            {
+                pin.Closed -= OnPinClosed;
+                CancelAndDispose(lifetime);
+            }
         }
         else
         {
@@ -210,9 +228,15 @@ internal sealed class VisionController : IDisposable
         pin.ShowError(snapshot, error, card.Caption(caption));
         // Only failed pins retain their PNG for retry. Never retry through the live reading session.
         pin.RetryRequested += Retry;
-        void Retry()
+        pin.Closed += DetachRetry;
+        void DetachRetry(object? sender, EventArgs e)
         {
             pin.RetryRequested -= Retry;
+            pin.Closed -= DetachRetry;
+        }
+        void Retry()
+        {
+            DetachRetry(pin, EventArgs.Empty);
             if (!card.Token.IsCancellationRequested) StartTranslation(capture, card.Number, card);
         }
     }

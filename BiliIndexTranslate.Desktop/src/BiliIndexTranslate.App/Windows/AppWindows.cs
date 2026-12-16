@@ -216,7 +216,19 @@ internal sealed class AppWindows
     /// <summary>Closes whichever of the windows is open (app shutdown).</summary>
     public void CloseAll()
     {
-        try { _quickTranslateWindow?.Close(); _settingsWindow?.Close(); _diagnosticsWindow?.Close(); _vocabularyWindow?.Close(); _miniReviewWindow?.Close(); _welcomeWindow?.Close(); } catch (Exception) { }
+        CloseWindow(ref _quickTranslateWindow);
+        CloseWindow(ref _settingsWindow);
+        CloseWindow(ref _diagnosticsWindow);
+        CloseWindow(ref _vocabularyWindow);
+        CloseWindow(ref _miniReviewWindow);
+        CloseWindow(ref _welcomeWindow);
+
+        static void CloseWindow<T>(ref T? window) where T : System.Windows.Window
+        {
+            var current = window;
+            window = null;
+            try { current?.Close(); } catch (Exception) { /* Continue shutting down. */ }
+        }
     }
 
     private string DiagnosticsHeader()

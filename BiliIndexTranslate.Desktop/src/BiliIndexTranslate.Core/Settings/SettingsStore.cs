@@ -64,10 +64,14 @@ public sealed class SettingsStore
         catch (Exception ex) { return new SettingsLoadResult(new AppSettings().Normalize(), true, false, false, $"unreadable settings file: {ex.GetType().Name}"); }
 
         JsonObject root;
+        var version = 1;
         try
         {
             root = JsonNode.Parse(raw, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
                    ?? throw new JsonException("root is not an object");
+            if (root.TryGetPropertyValue("schemaVersion", out var schema) &&
+                (schema is not JsonValue value || !value.TryGetValue<int>(out version)))
+                throw new JsonException("schemaVersion must be an integer");
         }
         catch (JsonException ex)
         {
@@ -79,7 +83,6 @@ public sealed class SettingsStore
         var secretUnavailable = false;
         string? note = null;
 
-        var version = root["schemaVersion"]?.GetValue<int>() ?? 1;
         string? plainKey = null;
         if (root["apiKey"] is JsonValue v && v.TryGetValue<string>(out var legacyKey)) { plainKey = legacyKey; migrated = true; }
         root.Remove("apiKey");
@@ -136,9 +139,17 @@ public sealed class SettingsStore
         var dir = Path.GetDirectoryName(FilePath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, node.ToJsonString(JsonOptions));
-        if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-        else File.Move(tmp, FilePath);
+        try
+        {
+            File.WriteAllText(tmp, node.ToJsonString(JsonOptions));
+            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
+            else File.Move(tmp, FilePath);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (Exception) { /* Preserve the original failure. */ }
+            throw;
+        }
     }
 
     private string? SafeUnprotect(string value)

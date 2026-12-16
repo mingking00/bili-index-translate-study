@@ -605,30 +605,38 @@ internal sealed class AppHost : IDisposable
     // Only the labelled button invokes this path. Auto selection must never synthesize Ctrl+C.
     private async void RereadSelection(PopupWindow window)
     {
-        if (_rereading || _vision.IsActive || _session.State != SessionState.ShowingTranslation
-            || _session.CurrentSelection is not { Origin: SelectionOrigin.UiAutomation } source) return;
-        var id = _session.CurrentSelectionId;
-        bool IsSource() => source.SourceWindow != 0 && NativeMethods.GetForegroundWindow().ToInt64() == source.SourceWindow;
-        if (!IsSource()) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
-
+        if (_rereading) return;
         _rereading = true;
-        string? text;
-        try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+        try
+        {
+            if (_vision.IsActive || _session.State != SessionState.ShowingTranslation
+                || _session.CurrentSelection is not { Origin: SelectionOrigin.UiAutomation } source) return;
+            var id = _session.CurrentSelectionId;
+            bool IsSource() => source.SourceWindow != 0 && NativeMethods.GetForegroundWindow().ToInt64() == source.SourceWindow;
+            if (!IsSource()) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+
+            string? text;
+            try { text = await ClipboardFallback.CaptureSelectionAsync(); }
+            catch (Exception ex)
+            {
+                _log.Warn("reread", $"clipboard capture failed: {ex.GetType().Name}: {ex.Message}");
+                text = null;
+            }
+            if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
+                || _vision.IsActive || !IsSource()) return;
+            if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
+            if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
+            if (SelectionSummary.IsEquivalentText(text, source.Text)) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
+
+            _probes.SetPendingClipboardText(text);
+            _triggerTimestamp = Stopwatch.GetTimestamp();
+            Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
+        }
         catch (Exception ex)
         {
-            _log.Warn("reread", $"clipboard capture failed: {ex.GetType().Name}: {ex.Message}");
-            text = null;
+            _log.Warn("reread", $"selection reread failed: {ex.GetType().Name}: {ex.Message}");
         }
         finally { _rereading = false; }
-        if (_session.CurrentSelectionId != id || _session.State != SessionState.ShowingTranslation
-            || _vision.IsActive || !IsSource()) return;
-        if (string.IsNullOrWhiteSpace(text)) { window.ShowNotice(Loc.T("Popup_RereadFailed")); return; }
-        if (text.Trim().Length > _settings.MaxChars) { window.ShowNotice(Loc.T("Popup_RereadLimit", _settings.MaxChars)); return; }
-        if (SelectionSummary.IsEquivalentText(text, source.Text)) { window.ShowNotice(Loc.T("Popup_RereadSame")); return; }
-
-        _probes.SetPendingClipboardText(text);
-        _triggerTimestamp = Stopwatch.GetTimestamp();
-        Dispatch(new SessionEvent.TriggerReceived(TriggerKind.Hotkey));
     }
 
     private void TranslateClipboard()

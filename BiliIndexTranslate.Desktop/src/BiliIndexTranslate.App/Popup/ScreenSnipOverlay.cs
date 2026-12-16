@@ -186,6 +186,14 @@ internal static class ScreenSnipOverlay
             _log?.Invoke(_highContrast ? "snip overlay shown (high contrast)" : "snip overlay shown");
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            const int WmActivateApp = 0x001C;
+            base.WndProc(ref m);
+            if (m.Msg == WmActivateApp && m.WParam == IntPtr.Zero && Visible && DialogResult == DialogResult.None)
+                Finish(false);
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
